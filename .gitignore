@@ -20,6 +20,9 @@ dist-ssr
 .env
 .env.*
 !.env.example
+# Public frontend config only (VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY)
+# — intentionally committed, see docs/supabase-env-architecture.md.
+!.env.production
 
 # Supabase
 supabase/.temp/

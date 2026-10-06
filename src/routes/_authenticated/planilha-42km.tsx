@@ -110,7 +110,7 @@ function Planilha42kmPage() {
       setLevel(lv);
       setWeekDays(validDays);
       setPhase(ph);
-      setApplied(validDays.length === 4);
+      setApplied(validDays.length > 0);
       setOverrides(getOverridesFromPayload(plan.payload));
     } else if (dataQuery.data) {
       const studentLevel = dataQuery.data.student?.level;
@@ -185,7 +185,7 @@ function Planilha42kmPage() {
   }, [weeks]);
 
   async function persistConfig(opts: { phase?: Phase42 } = {}) {
-    if (!studentId) return;
+    if (!studentId) return false;
     setSaving(true);
     try {
       await saveFn({ data: {
@@ -193,9 +193,11 @@ function Planilha42kmPage() {
         endDate: pendingEndDate ?? undefined,
       }});
       qc.invalidateQueries({ queryKey: ["planilha-42km", studentId] });
+      return true;
     } catch (e) {
       const msg = e instanceof Response ? await e.text() : (e as Error).message;
       toast.error(`Falha ao salvar: ${msg}`);
+      return false;
     } finally { setSaving(false); }
   }
 
@@ -203,8 +205,8 @@ function Planilha42kmPage() {
     if (validation) return;
     void (async () => {
       setApplied(true);
-      await persistConfig();
-      toast.success("Configuração aplicada e salva.");
+      if (await persistConfig()) toast.success("Configuração aplicada e salva.");
+      else setApplied(false);
     })();
   }
 

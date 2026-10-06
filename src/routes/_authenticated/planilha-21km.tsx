@@ -185,7 +185,7 @@ function Planilha21kmPage() {
   }, [weeks]);
 
   async function persistConfig(opts: { phase?: Phase21 } = {}) {
-    if (!studentId) return;
+    if (!studentId) return false;
     setSaving(true);
     try {
       await saveFn({ data: {
@@ -193,9 +193,11 @@ function Planilha21kmPage() {
         endDate: pendingEndDate ?? undefined,
       }});
       qc.invalidateQueries({ queryKey: ["planilha-21km", studentId] });
+      return true;
     } catch (e) {
       const msg = e instanceof Response ? await e.text() : (e as Error).message;
       toast.error(`Falha ao salvar: ${msg}`);
+      return false;
     } finally { setSaving(false); }
   }
 
@@ -203,8 +205,8 @@ function Planilha21kmPage() {
     if (validation) return;
     void (async () => {
       setApplied(true);
-      await persistConfig();
-      toast.success("Configuração aplicada e salva.");
+      if (await persistConfig()) toast.success("Configuração aplicada e salva.");
+      else setApplied(false);
     })();
   }
 

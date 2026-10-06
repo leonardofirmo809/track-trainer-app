@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { assertCanManageStudentTraining } from "@/lib/company-permissions.server";
+import { assertStravaConnectionEnabled } from "@/lib/strava-feature";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabaseAdmin as any;
@@ -29,6 +30,8 @@ function getStravaCredentials() {
 export const getStravaConnectUrl = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
+    assertStravaConnectionEnabled();
+
     const { userId } = context;
     const { clientId } = getStravaCredentials();
 
@@ -73,6 +76,8 @@ export const handleStravaCallback = createServerFn({ method: "POST" })
     z.object({ code: z.string().min(1), state: z.string().min(1) }).parse(input)
   )
   .handler(async ({ data, context }) => {
+    assertStravaConnectionEnabled();
+
     const { userId } = context;
     const { clientId, clientSecret } = getStravaCredentials();
 

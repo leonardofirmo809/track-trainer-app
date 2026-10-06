@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { handleStravaCallback } from "@/lib/strava.functions";
+import { STRAVA_CONNECTION_ENABLED, STRAVA_CONNECTION_DISABLED_MESSAGE } from "@/lib/strava-feature";
 
 interface CallbackSearch {
   code?: string;
@@ -27,6 +28,12 @@ function StravaCallbackPage() {
   useEffect(() => {
     if (called.current) return;
     called.current = true;
+
+    if (!STRAVA_CONNECTION_ENABLED) {
+      setStatus("error");
+      setErrorMsg(STRAVA_CONNECTION_DISABLED_MESSAGE);
+      return;
+    }
 
     if (stravaError) {
       setStatus("error");

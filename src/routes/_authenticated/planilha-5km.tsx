@@ -33,6 +33,7 @@ import {
 } from "@/lib/planilha-5km-data";
 import { distributeWeek, type DistributionResult } from "@/lib/planilha-5km-distribute";
 import { getPlanilha5kmData, savePlanilha5kmConfig } from "@/lib/planilha-5km.functions";
+import { getMyTrainingPlanLocks } from "@/lib/training-plan-lock.functions";
 import { formatMmss } from "@/lib/teste-3km";
 import { PlanAllPhasesSummary, type PhaseBlock } from "@/components/planilha/PlanAllPhasesSummary";
 import { getActivePlanSource } from "@/lib/plan-to-weeks";
@@ -51,6 +52,9 @@ function Planilha5kmPage() {
   const qc = useQueryClient();
   const getDataFn = useServerFn(getPlanilha5kmData);
   const saveFn = useServerFn(savePlanilha5kmConfig);
+  const getLocksFn = useServerFn(getMyTrainingPlanLocks);
+
+  const locksQuery = useQuery({ queryKey: ["training-plan-locks"], queryFn: () => getLocksFn() });
 
   const [studentId, setStudentId] = useState<string>("");
   const [level, setLevel] = useState<1 | 2>(1);
@@ -256,7 +260,7 @@ function Planilha5kmPage() {
         <p className="text-muted-foreground">Monte a planilha do aluno com paces personalizados a partir do Teste 3km.</p>
       </div>
 
-      <DistanceSelector current="5km" />
+      <DistanceSelector current="5km" lockedDistances={locksQuery.data?.lockedDistances ?? []} />
 
       {/* Card 1 — Aluno */}
       <Card>

@@ -1,5 +1,7 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { canCustomizeStudentTrainingFromContext, type CustomizeTrainingContext } from "@/lib/customize-training-decision";
+import { canCreateTrainingPlan, type TrainingPlanDistance } from "@/lib/training-plan-access";
+import { isCompanyAccessActive } from "@/lib/company-access";
 
 export { canCustomizeStudentTrainingFromContext, type CustomizeTrainingContext };
 
@@ -39,12 +41,12 @@ export async function assertCanManageStudentTraining(
         .single(),
       supabaseAdmin
         .from("companies")
-        .select("status")
+        .select("status, expires_at")
         .eq("id", student.company_id)
         .single(),
     ]);
 
-    if (member && company?.status === "active") {
+    if (member && company && isCompanyAccessActive({ status: company.status, expiresAt: company.expires_at })) {
       if (member.role === "owner" || member.role === "admin" || member.can_manage_training) {
         return student;
       }
@@ -90,7 +92,7 @@ export async function canCustomizeStudentTraining(studentId: string, userId: str
       .maybeSingle(),
     supabaseAdmin
       .from("companies")
-      .select("status")
+      .select("status, expires_at")
       .eq("id", student.company_id)
       .maybeSingle(),
   ]);
@@ -99,7 +101,7 @@ export async function canCustomizeStudentTraining(studentId: string, userId: str
     isOriginalCoach: false,
     isGlobalAdmin: false,
     hasCompany: true,
-    companyActive: company?.status === "active",
+    companyActive: !!company && isCompanyAccessActive({ status: company.status, expiresAt: company.expires_at }),
     memberRole: member?.role ?? null,
     canManageTraining: member?.can_manage_training === true,
   });
@@ -145,12 +147,14 @@ export async function assertCanManageStudents(companyId: string, userId: string)
       .single(),
     supabaseAdmin
       .from("companies")
-      .select("status")
+      .select("status, expires_at")
       .eq("id", companyId)
       .single(),
   ]);
 
-  if (!member || company?.status !== "active") throw new Response("Forbidden", { status: 403 });
+  if (!member || !company || !isCompanyAccessActive({ status: company.status, expiresAt: company.expires_at })) {
+    throw new Response("Forbidden", { status: 403 });
+  }
   if (member.role === "owner" || member.role === "admin") return;
   if (member.can_manage_students) return;
   throw new Response("Forbidden: sem permissão para gerenciar alunos", { status: 403 });
@@ -173,13 +177,89 @@ export async function assertCanManageTraining(companyId: string, userId: string)
       .single(),
     supabaseAdmin
       .from("companies")
-      .select("status")
+      .select("status, expires_at")
       .eq("id", companyId)
       .single(),
   ]);
 
-  if (!member || company?.status !== "active") throw new Response("Forbidden", { status: 403 });
+  if (!member || !company || !isCompanyAccessActive({ status: company.status, expiresAt: company.expires_at })) {
+    throw new Response("Forbidden", { status: 403 });
+  }
   if (member.role === "owner" || member.role === "admin") return;
   if (member.can_manage_training) return;
   throw new Response("Forbidden: sem permissão para gerenciar treinos", { status: 403 });
+}
+
+/**
+ * Returns whether userId may create a NEW training_plans row of `planType`
+ * for studentId's company — never throws (returns false for a student that
+ * doesn't exist). Non-throwing sibling of assertCanCreateTrainingPlan below,
+ * same relationship as canCustomizeStudentTraining /
+ * assertCanCustomizeStudentTraining above: used by the "get config" reads
+ * (getPlanilhaNkmData) to decide whether to render the creation form or the
+ * "Disponível no Plano Completo" lock — an existing plan is always shown
+ * regardless of this result, since editing an existing row is never gated
+ * (see training-plan-access.ts).
+ *
+ * companyId is always derived here from the student's own row — never
+ * accept it as a parameter from the caller/client.
+ */
+export async function canUserCreateTrainingPlan(
+  studentId: string,
+  userId: string,
+  planType: TrainingPlanDistance,
+): Promise<boolean> {
+  const { data: student } = await supabaseAdmin
+    .from("students")
+    .select("company_id")
+    .eq("id", studentId)
+    .maybeSingle();
+  if (!student) return false;
+
+  const { data: isAdmin } = await supabaseAdmin.rpc("has_role", { _user_id: userId, _role: "admin" });
+
+  let companyPlan: "basico" | "completo" | null = null;
+  if (student.company_id) {
+    const { data: company } = await supabaseAdmin
+      .from("companies")
+      .select("plan")
+      .eq("id", student.company_id)
+      .maybeSingle();
+    companyPlan = company?.plan ?? null;
+  }
+
+  return canCreateTrainingPlan({
+    companyPlan,
+    planType,
+    hasCompany: !!student.company_id,
+    isGlobalAdmin: !!isAdmin,
+  });
+}
+
+/**
+ * Throws 403 if creating a NEW training_plans row of `planType` is not
+ * allowed for studentId's company. This is the ONLY thing it checks — it
+ * does not re-validate whether userId may manage this student at all
+ * (assertCanManageStudentTraining, called earlier in every caller, already
+ * did that). Call this immediately before an INSERT into training_plans,
+ * never before an UPDATE of an existing row — editing, personalizing,
+ * changing dates, archiving and reactivating an existing plan must keep
+ * working after a downgrade (see training-plan-access.ts).
+ */
+export async function assertCanCreateTrainingPlan(
+  studentId: string,
+  userId: string,
+  planType: TrainingPlanDistance,
+): Promise<void> {
+  const { data: student, error } = await supabaseAdmin
+    .from("students")
+    .select("id")
+    .eq("id", studentId)
+    .maybeSingle();
+  if (error) throw new Response(error.message, { status: 500 });
+  if (!student) throw new Response("Aluno não encontrado", { status: 404 });
+
+  if (!(await canUserCreateTrainingPlan(studentId, userId, planType))) {
+    throw new Response("Esta distância está disponível apenas no Plano Completo.", { status: 403 });
+  }
 }

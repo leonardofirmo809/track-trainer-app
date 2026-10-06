@@ -3,7 +3,9 @@ import { useEffect, useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
-import { createCoachAccount, removeCoachRole, updateCoachAccount } from "@/lib/admin-coaches.functions";
+import { createCoachAccount, removeCoachRole, updateCoachAccount, approveCoachApplication, reprovisionCoach } from "@/lib/admin-coaches.functions";
+import { COMPANY_PLAN_LABEL, COMPANY_PLAN_VALUES, type CompanyPlan } from "@/lib/company-plan";
+import { BILLING_CYCLE_LABEL, BILLING_CYCLE_VALUES, type BillingCycle } from "@/lib/company-validity";
 import { createCoachInvite, revokeCoachInvite, resendCoachInvite } from "@/lib/admin-invites.functions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,7 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { Progress } from "@/components/ui/progress";
 import { toast } from "sonner";
-import { Check, Copy, KeyRound, Pencil, Plus, RefreshCw, ShieldOff, Trash2, UserPlus, Users, X } from "lucide-react";
+import { Check, Copy, KeyRound, Pencil, Plus, RefreshCw, ShieldOff, Trash2, UserPlus, Users, Wrench, X } from "lucide-react";
 import { Textarea } from "@/components/ui/textarea";
 
 export const Route = createFileRoute("/_authenticated/admin/treinadores")({ component: AdminUsersPage });
@@ -94,11 +96,18 @@ function AdminUsersPage() {
   const createInviteFn = useServerFn(createCoachInvite);
   const revokeInviteFn = useServerFn(revokeCoachInvite);
   const resendInviteFn = useServerFn(resendCoachInvite);
+  const approveApplicationFn = useServerFn(approveCoachApplication);
+  const reprovisionCoachFn = useServerFn(reprovisionCoach);
   const [openManual, setOpenManual] = useState(false);
   const [mName, setMName] = useState("");
   const [mEmail, setMEmail] = useState("");
   const [mPass, setMPass] = useState("");
   const [mConfirm, setMConfirm] = useState("");
+  // Sem valor inicial de propósito: o select começa vazio (placeholder), não
+  // pré-selecionado em nenhum dos dois planos — impede escolha silenciosa.
+  const [mPlan, setMPlan] = useState<CompanyPlan | "">("");
+  // Mesmo raciocínio de mPlan: sem pré-seleção — impede escolha silenciosa de ciclo de validade.
+  const [mBillingCycle, setMBillingCycle] = useState<BillingCycle | "">("");
   const [mCreating, setMCreating] = useState(false);
 
   const [studentsOf, setStudentsOf] = useState<Coach | null>(null);
@@ -120,6 +129,18 @@ function AdminUsersPage() {
   const [rejectTarget, setRejectTarget] = useState<CoachApplication | null>(null);
   const [rejectNotes, setRejectNotes] = useState("");
   const [actioning, setActioning] = useState(false);
+
+  // Diálogo de aprovação: toda candidatura aprovada precisa de
+  // empresa/plano/validade (provision_approved_coach_database exige isso
+  // na criação) — sem pré-seleção de plano/ciclo, mesmo raciocínio de
+  // mPlan/mBillingCycle acima (impede escolha silenciosa).
+  const [approveTarget, setApproveTarget] = useState<CoachApplication | null>(null);
+  const [approveCompanyName, setApproveCompanyName] = useState("");
+  const [approvePlan, setApprovePlan] = useState<CompanyPlan | "">("");
+  const [approveBillingCycle, setApproveBillingCycle] = useState<BillingCycle | "">("");
+  const [approving, setApproving] = useState(false);
+
+  const [repairing, setRepairing] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -204,11 +225,15 @@ function AdminUsersPage() {
   const submitManual = async () => {
     if (mPass.length < 8) return toast.error("Senha deve ter ao menos 8 caracteres.");
     if (mPass !== mConfirm) return toast.error("As senhas não conferem.");
+    if (!mPlan) return toast.error("Selecione o plano da empresa do treinador.");
+    if (!mBillingCycle) return toast.error("Selecione a validade da empresa do treinador.");
     setMCreating(true);
     try {
-      await createCoach({ data: { fullName: mName.trim(), email: mEmail.trim(), password: mPass } });
-      toast.success("Conta criada com sucesso.");
-      setMName(""); setMEmail(""); setMPass(""); setMConfirm("");
+      await createCoach({
+        data: { fullName: mName.trim(), email: mEmail.trim(), password: mPass, plan: mPlan, billingCycle: mBillingCycle },
+      });
+      toast.success("Conta e empresa criadas com sucesso.");
+      setMName(""); setMEmail(""); setMPass(""); setMConfirm(""); setMPlan(""); setMBillingCycle("");
       setOpenManual(false);
       load();
     } catch (e) {
@@ -282,13 +307,58 @@ function AdminUsersPage() {
     }
   };
 
-  const approveApp = async (app: CoachApplication) => {
-    setActioning(true);
-    const { error } = await supabase.rpc("approve_coach_application", { _application_id: app.id });
-    setActioning(false);
-    if (error) return toast.error(error.message);
-    toast.success(`${app.full_name} aprovado como treinador.`);
-    load();
+  const openApprove = (app: CoachApplication) => {
+    setApproveTarget(app);
+    setApproveCompanyName(app.full_name);
+    setApprovePlan("");
+    setApproveBillingCycle("");
+  };
+
+  const submitApprove = async () => {
+    if (!approveTarget) return;
+    if (!approveCompanyName.trim()) return toast.error("Informe o nome da empresa do treinador.");
+    if (!approvePlan) return toast.error("Selecione o plano da empresa do treinador.");
+    if (!approveBillingCycle) return toast.error("Selecione a validade da empresa do treinador.");
+    setApproving(true);
+    try {
+      await approveApplicationFn({
+        data: {
+          applicationId: approveTarget.id,
+          companyName: approveCompanyName.trim(),
+          plan: approvePlan,
+          billingCycle: approveBillingCycle,
+        },
+      });
+      toast.success(`${approveTarget.full_name} aprovado como treinador e já pode fazer login.`);
+      setApproveTarget(null);
+      load();
+    } catch (e) {
+      const msg = e instanceof Response ? await e.text() : e instanceof Error ? e.message : "Erro";
+      toast.error(msg);
+    } finally {
+      setApproving(false);
+    }
+  };
+
+  // Reparo: reexecuta o mesmo orquestrador por userId, sem pedir
+  // empresa/plano/validade de novo — cobre o caso comum de um coach já
+  // provisionado no banco (role + empresa) que ficou só com a confirmação
+  // de e-mail pendente (ex.: falha temporária da Auth API). Se o coach
+  // ainda não tiver NENHUMA empresa, a RPC retorna um erro claro pedindo
+  // para usar "Criar conta manual" ou "Gerenciar empresa" em vez deste
+  // botão.
+  const repairCoach = async (coach: Coach) => {
+    setRepairing(coach.id);
+    try {
+      await reprovisionCoachFn({ data: { userId: coach.id } });
+      toast.success(`Provisionamento de ${coach.full_name ?? coach.email} verificado/corrigido com sucesso.`);
+      load();
+    } catch (e) {
+      const msg = e instanceof Response ? await e.text() : e instanceof Error ? e.message : "Erro";
+      toast.error(msg);
+    } finally {
+      setRepairing(null);
+    }
   };
 
   const confirmReject = async () => {
@@ -352,10 +422,35 @@ function AdminUsersPage() {
                         <div className="space-y-2"><Label htmlFor="memail">Email</Label><Input id="memail" type="email" value={mEmail} onChange={(e) => setMEmail(e.target.value)} /></div>
                         <div className="space-y-2"><Label htmlFor="mpass">Senha (mín. 8)</Label><Input id="mpass" type="password" value={mPass} onChange={(e) => setMPass(e.target.value)} /></div>
                         <div className="space-y-2"><Label htmlFor="mconfirm">Confirmar senha</Label><Input id="mconfirm" type="password" value={mConfirm} onChange={(e) => setMConfirm(e.target.value)} /></div>
+                        <div className="space-y-2">
+                          <Label htmlFor="mplan">Plano da empresa do treinador</Label>
+                          <Select value={mPlan} onValueChange={(v) => setMPlan(v as CompanyPlan)}>
+                            <SelectTrigger id="mplan"><SelectValue placeholder="Selecione o plano…" /></SelectTrigger>
+                            <SelectContent>
+                              {COMPANY_PLAN_VALUES.map((p) => (
+                                <SelectItem key={p} value={p}>{COMPANY_PLAN_LABEL[p]}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                          <p className="text-xs text-muted-foreground">
+                            Toda nova conta de treinador recebe automaticamente sua própria empresa, neste plano.
+                          </p>
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="mbillingcycle">Validade da empresa do treinador</Label>
+                          <Select value={mBillingCycle} onValueChange={(v) => setMBillingCycle(v as BillingCycle)}>
+                            <SelectTrigger id="mbillingcycle"><SelectValue placeholder="Selecione a validade…" /></SelectTrigger>
+                            <SelectContent>
+                              {BILLING_CYCLE_VALUES.map((c) => (
+                                <SelectItem key={c} value={c}>{BILLING_CYCLE_LABEL[c]}</SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
                       </div>
                       <DialogFooter>
                         <Button variant="outline" onClick={() => setOpenManual(false)}>Cancelar</Button>
-                        <Button onClick={submitManual} disabled={mCreating}>{mCreating ? "Criando…" : "Criar conta"}</Button>
+                        <Button onClick={submitManual} disabled={mCreating || !mPlan || !mBillingCycle}>{mCreating ? "Criando…" : "Criar conta"}</Button>
                       </DialogFooter>
                     </DialogContent>
                   </Dialog>
@@ -475,6 +570,22 @@ function AdminUsersPage() {
                             <Button size="sm" variant="ghost" onClick={() => openEdit(c)} title="Editar treinador">
                               <Pencil className="size-4" />
                             </Button>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  onClick={() => repairCoach(c)}
+                                  disabled={repairing === c.id}
+                                  title="Verificar/reparar provisionamento"
+                                >
+                                  <Wrench className="size-4" />
+                                </Button>
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                Verifica e-mail, role e empresa deste treinador, e corrige o que estiver faltando (nunca sobrescreve plano/empresa já existentes).
+                              </TooltipContent>
+                            </Tooltip>
                             {c.has_role && c.id !== user?.id && (
                               <Button size="sm" variant="ghost" onClick={() => setRemoveTarget(c)} title="Remover acesso">
                                 <ShieldOff className="size-4" />
@@ -518,7 +629,7 @@ function AdminUsersPage() {
                           <TableCell className="text-right space-x-1">
                             {a.status === "pending" && (
                               <>
-                                <Button size="sm" onClick={() => approveApp(a)} disabled={actioning}>
+                                <Button size="sm" onClick={() => openApprove(a)} disabled={actioning}>
                                   <Check className="size-4 mr-1" /> Aprovar
                                 </Button>
                                 <Button size="sm" variant="outline" onClick={() => setRejectTarget(a)} disabled={actioning}>
@@ -690,6 +801,51 @@ function AdminUsersPage() {
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+
+        <Dialog open={!!approveTarget} onOpenChange={(v) => !v && setApproveTarget(null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Aprovar {approveTarget?.full_name}?</DialogTitle>
+              <DialogDescription>
+                Toda aprovação cria a empresa própria do treinador nesta mesma operação — escolha o plano e a validade iniciais.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <Label htmlFor="apcompany">Nome da empresa</Label>
+                <Input id="apcompany" value={approveCompanyName} onChange={(e) => setApproveCompanyName(e.target.value)} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="applan">Plano</Label>
+                <Select value={approvePlan} onValueChange={(v) => setApprovePlan(v as CompanyPlan)}>
+                  <SelectTrigger id="applan"><SelectValue placeholder="Selecione o plano…" /></SelectTrigger>
+                  <SelectContent>
+                    {COMPANY_PLAN_VALUES.map((p) => (
+                      <SelectItem key={p} value={p}>{COMPANY_PLAN_LABEL[p]}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="apbilling">Validade</Label>
+                <Select value={approveBillingCycle} onValueChange={(v) => setApproveBillingCycle(v as BillingCycle)}>
+                  <SelectTrigger id="apbilling"><SelectValue placeholder="Selecione a validade…" /></SelectTrigger>
+                  <SelectContent>
+                    {BILLING_CYCLE_VALUES.map((c) => (
+                      <SelectItem key={c} value={c}>{BILLING_CYCLE_LABEL[c]}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setApproveTarget(null)} disabled={approving}>Cancelar</Button>
+              <Button onClick={submitApprove} disabled={approving || !approvePlan || !approveBillingCycle}>
+                {approving ? "Aprovando…" : "Aprovar e criar empresa"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         <Dialog open={!!rejectTarget} onOpenChange={(v) => { if (!v) { setRejectTarget(null); setRejectNotes(""); } }}>
           <DialogContent>

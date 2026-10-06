@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { getStudentPermissions, updateStudent } from "@/lib/students.functions";
 import { getStudentStravaActivities } from "@/lib/strava.functions";
+import { PrescricaoEditorSheet } from "@/components/prescricao/PrescricaoEditorSheet";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -116,6 +117,22 @@ function PerfilAluno() {
     canCustomizeTraining: false,
     loaded: false,
   });
+
+  // Editor avançado (personalização livre da prescrição) — Sheet aberto sobre
+  // esta mesma página, sem navegar para uma rota separada. planId é sempre o
+  // da planilha (p.id) clicada na tabela, nunca derivado de target_distance.
+  const [advancedEditorOpen, setAdvancedEditorOpen] = useState(false);
+  const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
+
+  const openAdvancedEditor = (planId: string) => {
+    setSelectedPlanId(planId);
+    setAdvancedEditorOpen(true);
+  };
+
+  const handleAdvancedEditorOpenChange = (open: boolean) => {
+    setAdvancedEditorOpen(open);
+    if (!open) setSelectedPlanId(null);
+  };
 
   const getPermsFn = useServerFn(getStudentPermissions);
   const updateFn = useServerFn(updateStudent);
@@ -357,14 +374,12 @@ function PerfilAluno() {
                         <TableCell className="text-right">
                           {editPerms.canCustomizeTraining ? (
                             <Button
-                              asChild
                               size="sm"
                               variant="outline"
                               title="Personalização livre da prescrição — sobrescreve a visualização do aluno com semanas e sessões editadas manualmente."
+                              onClick={() => openAdvancedEditor(p.id)}
                             >
-                              <Link to="/alunos/$studentId/prescricao/$planId" params={{ studentId, planId: p.id }}>
-                                <Settings2 className="h-3.5 w-3.5 mr-1" /> Editor avançado
-                              </Link>
+                              <Settings2 className="h-3.5 w-3.5 mr-1" /> Editor avançado
                             </Button>
                           ) : (
                             <span className="text-xs text-muted-foreground">—</span>
@@ -549,6 +564,15 @@ function PerfilAluno() {
           </SheetFooter>
         </SheetContent>
       </Sheet>
+
+      {editPerms.canCustomizeTraining && selectedPlanId && (
+        <PrescricaoEditorSheet
+          open={advancedEditorOpen}
+          onOpenChange={handleAdvancedEditorOpenChange}
+          studentId={studentId}
+          planId={selectedPlanId}
+        />
+      )}
     </div>
   );
 }

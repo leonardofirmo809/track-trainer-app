@@ -2,7 +2,11 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { assertCanManageStudentTraining } from "@/lib/company-permissions.server";
+import {
+  assertCanManageStudentTraining,
+  assertCanCreateTrainingPlan,
+  canUserCreateTrainingPlan,
+} from "@/lib/company-permissions.server";
 
 const DAY = z.enum(["SEG", "TER", "QUA", "QUI", "SEX", "SAB", "DOM"]);
 
@@ -39,7 +43,11 @@ export const getPlanilha21kmData = createServerFn({ method: "GET" })
       .order("updated_at", { ascending: false }).limit(1);
     const plan = plans?.[0] ?? null;
 
-    return { student: studentFull, coachId: student.coach_id, latestTest, plan };
+    // Só importa quando plan é null: uma planilha já existente é sempre
+    // exibida/editável, independente do plano comercial da empresa.
+    const canCreate = await canUserCreateTrainingPlan(data.studentId, userId, "21km");
+
+    return { student: studentFull, coachId: student.coach_id, latestTest, plan, canCreate };
   });
 
 export const savePlanilha21kmConfig = createServerFn({ method: "POST" })
@@ -82,6 +90,10 @@ export const savePlanilha21kmConfig = createServerFn({ method: "POST" })
       if (error) throw new Response(error.message, { status: 500 });
       return { id: existing[0].id };
     } else {
+      // Só o branch de criação (INSERT) passa pelo portão comercial — uma
+      // UPDATE de planilha já existente (acima) nunca chega aqui.
+      await assertCanCreateTrainingPlan(data.studentId, userId, "21km");
+
       const { data: ins, error } = await supabaseAdmin
         .from("training_plans")
         .insert({

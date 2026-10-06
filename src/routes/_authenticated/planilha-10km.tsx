@@ -33,10 +33,12 @@ import {
 import { distributeWeek, type DistributionResult } from "@/lib/planilha-5km-distribute";
 import { validateWeekDays10km } from "@/lib/planilha-10km-distribute";
 import { getPlanilha10kmData, savePlanilha10kmConfig } from "@/lib/planilha-10km.functions";
+import { getMyTrainingPlanLocks } from "@/lib/training-plan-lock.functions";
 import { formatMmss } from "@/lib/teste-3km";
 import { PlanAllPhasesSummary, type PhaseBlock } from "@/components/planilha/PlanAllPhasesSummary";
 import { getActivePlanSource } from "@/lib/plan-to-weeks";
 import { PlanSourceBadge, PlanAdvancedCustomizationNotice } from "@/components/planilha/PlanSourceNotice";
+import { PlanUpsellLock } from "@/components/planilha/PlanUpsellLock";
 
 export const Route = createFileRoute("/_authenticated/planilha-10km")({ component: Planilha10kmPage });
 
@@ -51,6 +53,9 @@ function Planilha10kmPage() {
   const qc = useQueryClient();
   const getDataFn = useServerFn(getPlanilha10kmData);
   const saveFn = useServerFn(savePlanilha10kmConfig);
+  const getLocksFn = useServerFn(getMyTrainingPlanLocks);
+
+  const locksQuery = useQuery({ queryKey: ["training-plan-locks"], queryFn: () => getLocksFn() });
 
   const [studentId, setStudentId] = useState<string>("");
   const [level, setLevel] = useState<1 | 2>(1);
@@ -164,6 +169,11 @@ function Planilha10kmPage() {
     [dataQuery.data?.plan?.payload],
   );
 
+  // Só bloqueia a CRIAÇÃO: se já existe uma planilha de 10km para este
+  // aluno, ela continua totalmente visível/editável independente do plano
+  // da empresa (ver training-plan-access.ts).
+  const isLocked = !!dataQuery.data && !dataQuery.data.plan && !dataQuery.data.canCreate;
+
   const garminWeeks = useMemo((): GarminWeek[] => {
     if (!weeks) return [];
     return weeks.map((wk, wi) => {
@@ -252,7 +262,7 @@ function Planilha10kmPage() {
         <p className="text-muted-foreground">Monte a planilha do aluno com paces personalizados a partir do Teste 3km.</p>
       </div>
 
-      <DistanceSelector current="10km" />
+      <DistanceSelector current="10km" lockedDistances={locksQuery.data?.lockedDistances ?? []} />
 
       {/* Card 1 — Aluno */}
       <Card>
@@ -268,8 +278,12 @@ function Planilha10kmPage() {
         </CardContent>
       </Card>
 
+      {studentId && dataQuery.data && isLocked && (
+        <PlanUpsellLock distanceLabel="10 km" />
+      )}
+
       {/* Card 2 — Dados do aluno */}
-      {studentId && dataQuery.data && (
+      {studentId && dataQuery.data && !isLocked && (
         <Card>
           <CardHeader><CardTitle>2. Dados do aluno</CardTitle></CardHeader>
           <CardContent className="space-y-4">
@@ -315,7 +329,7 @@ function Planilha10kmPage() {
       )}
 
       {/* Card 3 — Configuração */}
-      {studentId && zones && (
+      {studentId && zones && !isLocked && (
         <Card>
           <CardHeader><CardTitle>3. Configuração da semana</CardTitle></CardHeader>
           <CardContent className="space-y-4">

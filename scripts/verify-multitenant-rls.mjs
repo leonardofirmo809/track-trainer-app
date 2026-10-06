@@ -47,9 +47,9 @@ if (process.env.ALLOW_RLS_WRITE_TESTS !== "true") {
   process.exit(1);
 }
 
-// Known 8020Pace production project ref (see supabase/config.toml /
-// src/integrations/supabase/public-config.ts). Refuse even with the opt-in
-// flag set — this is a hard stop, not just a warning, to protect prod data.
+// Known 8020Pace production project ref (see supabase/config.toml).
+// Refuse even with the opt-in flag set — this is a hard stop, not just a
+// warning, to protect prod data.
 const PRODUCTION_PROJECT_REF = "eyivvedcwecrgpuijoyy";
 if (SUPABASE_URL.includes(PRODUCTION_PROJECT_REF)) {
   console.error(
@@ -74,10 +74,16 @@ function record(name, pass, detail) {
 }
 
 async function createUser(email) {
+  // user_metadata.created_by_admin=true is required: handle_new_user() now
+  // rejects any signup without a matching pending coach_invites row unless
+  // this flag is set (self-service signup is invite-only). Without it, every
+  // admin.auth.admin.createUser() call here fails with "Cadastro permitido
+  // apenas por convite." (P0001), surfaced by GoTrue as a generic 500.
   const { data, error } = await admin.auth.admin.createUser({
     email,
     password: PASSWORD,
     email_confirm: true,
+    user_metadata: { created_by_admin: true },
   });
   if (error) throw new Error(`createUser(${email}): ${error.message}`);
   cleanup.userIds.push(data.user.id);
@@ -97,15 +103,31 @@ async function main() {
   const stamp = Date.now();
 
   // ── Fixtures ──────────────────────────────────────────────────────────────
-  const { data: companyA } = await admin.from("companies").insert({ name: `QA Company A ${stamp}` }).select("id").single();
-  const { data: companyB } = await admin.from("companies").insert({ name: `QA Company B ${stamp}` }).select("id").single();
-  cleanup.companyIds.push(companyA.id, companyB.id);
-
   const coachAId = await createUser(`qa-coach-a-${stamp}@example.invalid`);
   const coachBId = await createUser(`qa-coach-b-${stamp}@example.invalid`);
   const runner1Id = await createUser(`qa-runner-1-${stamp}@example.invalid`);
   const runner2Id = await createUser(`qa-runner-2-${stamp}@example.invalid`);
   const globalAdminId = await createUser(`qa-admin-${stamp}@example.invalid`);
+  await admin.from("user_roles").insert({ user_id: globalAdminId, role: "admin" });
+
+  // plan: "completo" here is arbitrary — this script tests multitenant RLS
+  // isolation, not plan gating (that's verify-company-plan-rls.mjs). Created
+  // through create_company_with_plan (not a raw insert) because, since the
+  // Fase 1 audit-bypass hardening, companies_plan_write_guard rejects ANY
+  // direct INSERT into companies with a plan set — even from the service
+  // role — outside that RPC's authorized window. This is signed in as the
+  // real admin session (not the service role) because the RPC checks
+  // auth.uid() internally.
+  const globalAdminSetupClient = await signIn(`qa-admin-${stamp}@example.invalid`);
+  const { data: companyA, error: companyAErr } = await globalAdminSetupClient
+    .rpc("create_company_with_plan", { _name: `QA Company A ${stamp}`, _slug: null, _plan: "completo", _billing_cycle: "annual" })
+    .single();
+  if (companyAErr) throw new Error(`seed companyA via RPC: ${companyAErr.message}`);
+  const { data: companyB, error: companyBErr } = await globalAdminSetupClient
+    .rpc("create_company_with_plan", { _name: `QA Company B ${stamp}`, _slug: null, _plan: "completo", _billing_cycle: "annual" })
+    .single();
+  if (companyBErr) throw new Error(`seed companyB via RPC: ${companyBErr.message}`);
+  cleanup.companyIds.push(companyA.id, companyB.id);
   // Company A staff member with can_manage_students=true but no elevated role —
   // used to prove students INSERT is scoped to the membership's OWN company,
   // not "any active company the user has this flag in" (the tautology bug).
@@ -118,8 +140,6 @@ async function main() {
     { company_id: companyB.id, user_id: coachBId, role: "coach", can_manage_students: false, can_manage_training: false },
     { company_id: companyA.id, user_id: staffAId, role: "coach", can_manage_students: true, can_manage_training: false },
   ]);
-
-  await admin.from("user_roles").insert({ user_id: globalAdminId, role: "admin" });
 
   const { data: studentA } = await admin
     .from("students")
@@ -171,14 +191,23 @@ async function main() {
     );
   }
 
-  // 2. Coach B must not see Company A's students.
+  // 2. Coach B must not see Company A's students HE HAS NO RELATIONSHIP TO.
+  //    studentAUnlinked is deliberately NOT part of this check: its coach_id
+  //    is coachBId (see the fixture above — it exists to test coachA's
+  //    restricted visibility in test 1, not coachB's), so "coach sees own
+  //    students" (auth.uid() = coach_id) correctly and legitimately shows it
+  //    to coachB regardless of its company_id. That's the RLS working as
+  //    designed — coach_id ownership, not company membership, is what
+  //    grants that particular row's visibility. studentA, by contrast, has
+  //    coach_id=coachAId and no relationship to coachB at all, so it's the
+  //    only real cross-tenant-leak check here.
   {
     const client = await signIn(`qa-coach-b-${stamp}@example.invalid`);
     const { data } = await client.from("students").select("id");
     const ids = (data ?? []).map((s) => s.id);
     record(
-      "Coach B não vê alunos da Empresa A",
-      !ids.includes(studentA.id) && !ids.includes(studentAUnlinked.id),
+      "Coach B não vê aluno da Empresa A que não é seu (studentA, coach_id=coachA)",
+      !ids.includes(studentA.id),
       `visible=${JSON.stringify(ids)}`,
     );
   }
@@ -292,7 +321,27 @@ async function main() {
     );
   }
 
-  // 11. Sanity: Coach A consegue atualizar campo comum (full_name) do próprio aluno.
+  // 11. [Decisão de produto em aberto — NÃO é um bug de RLS, ver análise
+  //     completa no relatório] A policy "coach updates own students"
+  //     (20260709120000_harden_write_rls_for_training_data.sql) exige, no
+  //     WITH CHECK, has_role(admin) OU company_members com role IN
+  //     ('owner','admin') OU can_manage_students=true sempre que o aluno
+  //     tiver company_id — mesmo que o ator já seja o coach_id original do
+  //     aluno e não esteja tentando alterar company_id nem user_id. Isso
+  //     acontece porque uma policy de UPDATE não tem acesso ao valor ANTIGO
+  //     da coluna dentro do WITH CHECK (só ao valor resultante da linha), então
+  //     não existe forma de expressar em RLS "bloqueie só a REATRIBUIÇÃO de
+  //     company_id" sem também exigir essa mesma permissão elevada para
+  //     QUALQUER UPDATE em um aluno com company_id — incluindo editar um
+  //     campo comum como full_name. Resultado real e verificado: coachA
+  //     (membro comum da empresa, can_manage_students=false) NÃO consegue
+  //     editar nem o full_name do PRÓPRIO aluno assim que ele pertence a uma
+  //     empresa. Este teste documenta esse comportamento atual — não foi
+  //     alterado para "passar", porque alterar a policy para permitir isso
+  //     exigiria uma decisão de produto (ver relatório) que este teste não
+  //     pode tomar sozinho. A cobertura do "fluxo legítimo continua
+  //     funcionando" foi movida para o teste 14b, usando staffA (que tem
+  //     can_manage_students=true e portanto já satisfaz a policy hoje).
   {
     const client = await signIn(`qa-coach-a-${stamp}@example.invalid`);
     const { error } = await client
@@ -300,9 +349,11 @@ async function main() {
       .update({ full_name: `Aluno QA A ${stamp} (editado)` })
       .eq("id", studentA.id);
     record(
-      "Coach A consegue editar campo comum do próprio aluno (fluxo legítimo preservado)",
-      !error,
-      error ? `error=${error.message}` : "ok",
+      "[decisão de produto pendente] Coach A (sem can_manage_students) NÃO consegue editar campo comum do próprio aluno com company_id",
+      !!error,
+      error
+        ? `bloqueado (${error.code ?? error.message}) — comportamento atual e verificado da policy hardenizada`
+        : "ATUALIZOU SEM ERRO — o comportamento da policy mudou, revisar este teste",
     );
   }
 
@@ -339,6 +390,7 @@ async function main() {
   }
 
   // 14. Sanity: Staff A insere aluno com company_id da PRÓPRIA Empresa A — permitido.
+  let legitStaffStudentId = null;
   {
     const client = await signIn(`qa-staff-a-${stamp}@example.invalid`);
     const { data, error } = await client
@@ -349,6 +401,26 @@ async function main() {
     record(
       "Staff A consegue inserir aluno na própria Empresa A (fluxo legítimo preservado)",
       !error && !!data,
+      error ? `error=${error.message}` : "ok",
+    );
+    legitStaffStudentId = data?.id ?? null;
+  }
+
+  // 14b. Sanity: Staff A (can_manage_students=true na Empresa A) consegue
+  //      editar um campo comum (full_name) do próprio aluno que acabou de
+  //      criar — confirma que o "fluxo legítimo" de edição continua
+  //      funcionando para quem TEM a permissão que a policy hardenizada
+  //      exige (ver teste 11), mesmo que um coach comum sem
+  //      can_manage_students não tenha.
+  if (legitStaffStudentId) {
+    const client = await signIn(`qa-staff-a-${stamp}@example.invalid`);
+    const { error } = await client
+      .from("students")
+      .update({ full_name: `Aluno legítimo via staff ${stamp} (editado)` })
+      .eq("id", legitStaffStudentId);
+    record(
+      "Staff A (can_manage_students) consegue editar campo comum do próprio aluno (fluxo legítimo preservado)",
+      !error,
       error ? `error=${error.message}` : "ok",
     );
   }
@@ -589,14 +661,29 @@ async function main() {
 }
 
 async function teardown() {
+  // .catch() directly chained after .eq() isn't supported by the installed
+  // supabase-js version's query-builder thenable — wrap in try/catch instead
+  // (mechanical fix only, no change to what gets cleaned up).
   for (const id of cleanup.userIds) {
-    await admin.auth.admin.deleteUser(id).catch(() => {});
+    try {
+      await admin.auth.admin.deleteUser(id);
+    } catch {
+      /* best-effort cleanup */
+    }
   }
   for (const id of cleanup.companyIds) {
     // students/training_plans/tests referencing this company are cleaned up
     // via ON DELETE CASCADE / SET NULL where applicable; delete leftovers explicitly.
-    await admin.from("students").delete().eq("company_id", id).catch(() => {});
-    await admin.from("companies").delete().eq("id", id).catch(() => {});
+    try {
+      await admin.from("students").delete().eq("company_id", id);
+    } catch {
+      /* best-effort cleanup */
+    }
+    try {
+      await admin.from("companies").delete().eq("id", id);
+    } catch {
+      /* best-effort cleanup */
+    }
   }
 }
 

@@ -10,17 +10,48 @@ import { BrandLogo } from "@/components/brand-logo";
 
 export const Route = createFileRoute("/login")({ component: LoginPage });
 
+// Detecta o erro "email not confirmed" do Supabase (código estável desde
+// auth-js recente; a checagem por mensagem é só um fallback caso o código não
+// venha preenchido). Único caso onde faz sentido oferecer reenvio: é o único
+// caminho de criação de usuário do 8020Pace que exige confirmação de e-mail
+// (autocadastro em /cadastro-corredor e /cadastro-treinador) — contas criadas
+// por admin/convite de treinador já nascem confirmadas.
+function isEmailNotConfirmedError(error: { code?: string; message: string }): boolean {
+  return error.code === "email_not_confirmed" || /email not confirmed/i.test(error.message);
+}
+
 function LoginPage() {
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null);
+
+  const onResendConfirmation = async () => {
+    if (!unconfirmedEmail) return;
+    setResending(true);
+    const { error } = await supabase.auth.resend({ type: "signup", email: unconfirmedEmail });
+    setResending(false);
+    if (error) return toast.error(error.message);
+    toast.success("E-mail de confirmação reenviado. Verifique sua caixa de entrada (e o spam).");
+  };
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    setUnconfirmedEmail(null);
     const { data: signIn, error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) { setLoading(false); return toast.error(error.message); }
+    if (error) {
+      setLoading(false);
+      if (isEmailNotConfirmedError(error)) {
+        setUnconfirmedEmail(email);
+        return toast.error(
+          "Seu e-mail ainda não foi confirmado. Verifique sua caixa de entrada ou entre em contato com o suporte.",
+        );
+      }
+      return toast.error(error.message);
+    }
     const uid = signIn.user?.id;
     let dest = "/dashboard";
     if (uid) {
@@ -85,6 +116,14 @@ function LoginPage() {
                 <Input id="password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} />
               </div>
               <Button type="submit" className="w-full" disabled={loading}>{loading ? "Entrando…" : "Entrar"}</Button>
+              {unconfirmedEmail && (
+                <div className="rounded-md border border-amber-300 bg-amber-50 dark:border-amber-900 dark:bg-amber-950 p-3 text-sm text-center space-y-2">
+                  <p>Seu e-mail ainda não foi confirmado.</p>
+                  <Button type="button" variant="outline" size="sm" disabled={resending} onClick={onResendConfirmation}>
+                    {resending ? "Reenviando…" : "Reenviar e-mail de confirmação"}
+                  </Button>
+                </div>
+              )}
               <div className="text-center">
                 <Link to="/recuperar-senha" className="text-sm text-primary hover:underline">Esqueci minha senha</Link>
               </div>

@@ -1,4 +1,4 @@
-﻿export type Json =
+export type Json =
   | string
   | number
   | boolean
@@ -7,11 +7,6 @@
   | Json[]
 
 export type Database = {
-  // Allows to automatically instantiate createClient with right options
-  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
-  __InternalSupabase: {
-    PostgrestVersion: "14.5"
-  }
   graphql_public: {
     Tables: {
       [_ in never]: never
@@ -182,33 +177,42 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "companies"
             referencedColumns: ["id"]
-          }
+          },
         ]
       }
       companies: {
         Row: {
+          billing_cycle: Database["public"]["Enums"]["company_billing_cycle"]
           created_at: string
           created_by: string | null
+          expires_at: string
           id: string
           name: string
+          plan: Database["public"]["Enums"]["company_plan"]
           slug: string | null
           status: string
           updated_at: string
         }
         Insert: {
+          billing_cycle: Database["public"]["Enums"]["company_billing_cycle"]
           created_at?: string
           created_by?: string | null
+          expires_at: string
           id?: string
           name: string
+          plan: Database["public"]["Enums"]["company_plan"]
           slug?: string | null
           status?: string
           updated_at?: string
         }
         Update: {
+          billing_cycle?: Database["public"]["Enums"]["company_billing_cycle"]
           created_at?: string
           created_by?: string | null
+          expires_at?: string
           id?: string
           name?: string
+          plan?: Database["public"]["Enums"]["company_plan"]
           slug?: string | null
           status?: string
           updated_at?: string
@@ -246,6 +250,91 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "company_members_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      company_plan_history: {
+        Row: {
+          changed_by: string | null
+          company_id: string
+          created_at: string
+          id: string
+          new_plan: Database["public"]["Enums"]["company_plan"]
+          origin: Database["public"]["Enums"]["company_plan_change_origin"]
+          previous_plan: Database["public"]["Enums"]["company_plan"] | null
+          reason: string | null
+        }
+        Insert: {
+          changed_by?: string | null
+          company_id: string
+          created_at?: string
+          id?: string
+          new_plan: Database["public"]["Enums"]["company_plan"]
+          origin: Database["public"]["Enums"]["company_plan_change_origin"]
+          previous_plan?: Database["public"]["Enums"]["company_plan"] | null
+          reason?: string | null
+        }
+        Update: {
+          changed_by?: string | null
+          company_id?: string
+          created_at?: string
+          id?: string
+          new_plan?: Database["public"]["Enums"]["company_plan"]
+          origin?: Database["public"]["Enums"]["company_plan_change_origin"]
+          previous_plan?: Database["public"]["Enums"]["company_plan"] | null
+          reason?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "company_plan_history_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      company_validity_history: {
+        Row: {
+          billing_cycle: Database["public"]["Enums"]["company_billing_cycle"]
+          changed_by: string | null
+          company_id: string
+          created_at: string
+          id: string
+          new_expires_at: string
+          origin: Database["public"]["Enums"]["company_validity_change_origin"]
+          previous_expires_at: string | null
+          reason: string | null
+        }
+        Insert: {
+          billing_cycle: Database["public"]["Enums"]["company_billing_cycle"]
+          changed_by?: string | null
+          company_id: string
+          created_at?: string
+          id?: string
+          new_expires_at: string
+          origin: Database["public"]["Enums"]["company_validity_change_origin"]
+          previous_expires_at?: string | null
+          reason?: string | null
+        }
+        Update: {
+          billing_cycle?: Database["public"]["Enums"]["company_billing_cycle"]
+          changed_by?: string | null
+          company_id?: string
+          created_at?: string
+          id?: string
+          new_expires_at?: string
+          origin?: Database["public"]["Enums"]["company_validity_change_origin"]
+          previous_expires_at?: string | null
+          reason?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "company_validity_history_company_id_fkey"
             columns: ["company_id"]
             isOneToOne: false
             referencedRelation: "companies"
@@ -337,6 +426,90 @@ export type Database = {
           runner_onboarding_completed?: boolean
           specialty?: string | null
           updated_at?: string
+        }
+        Relationships: []
+      }
+      strava_activities: {
+        Row: {
+          average_heartrate: number | null
+          average_pace_seconds_per_km: number | null
+          average_speed_mps: number | null
+          calories: number | null
+          created_at: string
+          distance_meters: number | null
+          elapsed_time_seconds: number | null
+          id: string
+          max_heartrate: number | null
+          moving_time_seconds: number | null
+          name: string | null
+          raw_payload: Json | null
+          sport_type: string | null
+          start_date: string | null
+          strava_activity_id: string
+          synced_at: string
+          total_elevation_gain: number | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          average_heartrate?: number | null
+          average_pace_seconds_per_km?: number | null
+          average_speed_mps?: number | null
+          calories?: number | null
+          created_at?: string
+          distance_meters?: number | null
+          elapsed_time_seconds?: number | null
+          id?: string
+          max_heartrate?: number | null
+          moving_time_seconds?: number | null
+          name?: string | null
+          raw_payload?: Json | null
+          sport_type?: string | null
+          start_date?: string | null
+          strava_activity_id: string
+          synced_at?: string
+          total_elevation_gain?: number | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          average_heartrate?: number | null
+          average_pace_seconds_per_km?: number | null
+          average_speed_mps?: number | null
+          calories?: number | null
+          created_at?: string
+          distance_meters?: number | null
+          elapsed_time_seconds?: number | null
+          id?: string
+          max_heartrate?: number | null
+          moving_time_seconds?: number | null
+          name?: string | null
+          raw_payload?: Json | null
+          sport_type?: string | null
+          start_date?: string | null
+          strava_activity_id?: string
+          synced_at?: string
+          total_elevation_gain?: number | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      strava_oauth_states: {
+        Row: {
+          expires_at: string
+          state: string
+          user_id: string
+        }
+        Insert: {
+          expires_at?: string
+          state: string
+          user_id: string
+        }
+        Update: {
+          expires_at?: string
+          state?: string
+          user_id?: string
         }
         Relationships: []
       }
@@ -524,6 +697,54 @@ export type Database = {
           },
         ]
       }
+      user_integrations: {
+        Row: {
+          access_token: string
+          connected_at: string
+          created_at: string
+          disconnected_at: string | null
+          expires_at: string | null
+          id: string
+          provider: string
+          provider_user_id: string | null
+          refresh_token: string
+          scopes: string[] | null
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          access_token?: string
+          connected_at?: string
+          created_at?: string
+          disconnected_at?: string | null
+          expires_at?: string | null
+          id?: string
+          provider: string
+          provider_user_id?: string | null
+          refresh_token?: string
+          scopes?: string[] | null
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          access_token?: string
+          connected_at?: string
+          created_at?: string
+          disconnected_at?: string | null
+          expires_at?: string | null
+          id?: string
+          provider?: string
+          provider_user_id?: string | null
+          refresh_token?: string
+          scopes?: string[] | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       user_roles: {
         Row: {
           created_at: string
@@ -554,6 +775,109 @@ export type Database = {
         Args: { _application_id: string }
         Returns: undefined
       }
+      assign_runner_company: {
+        Args: { _runner_user_id: string; _target_company_id?: string }
+        Returns: {
+          company_id: string
+          student_id: string
+        }[]
+      }
+      audit_coach_provisioning_db: {
+        Args: never
+        Returns: {
+          detail: Json
+          finding_code: string
+          user_id: string
+        }[]
+      }
+      backfill_coach_companies: {
+        Args: never
+        Returns: {
+          action: string
+          company_id: string
+          user_id: string
+        }[]
+      }
+      check_coach_provisioning_db: {
+        Args: { _user_id: string }
+        Returns: {
+          detail: Json
+          finding_code: string
+        }[]
+      }
+      company_access_active: { Args: { _company_id: string }; Returns: boolean }
+      company_billing_cycle_interval: {
+        Args: { _cycle: Database["public"]["Enums"]["company_billing_cycle"] }
+        Returns: string
+      }
+      company_plan_allows_new_training_plan: {
+        Args: {
+          _company_id: string
+          _plan_type: Database["public"]["Enums"]["plan_type"]
+        }
+        Returns: boolean
+      }
+      create_coach_with_company: {
+        Args: {
+          _billing_cycle: Database["public"]["Enums"]["company_billing_cycle"]
+          _company_name: string
+          _plan: Database["public"]["Enums"]["company_plan"]
+          _user_id: string
+        }
+        Returns: {
+          company_id: string
+          company_name: string
+          company_slug: string
+        }[]
+      }
+      create_company_and_link_coach: {
+        Args: {
+          _billing_cycle: Database["public"]["Enums"]["company_billing_cycle"]
+          _coach_user_id: string
+          _company_name: string
+          _plan: Database["public"]["Enums"]["company_plan"]
+          _student_ids?: string[]
+        }
+        Returns: {
+          company_id: string
+          company_name: string
+          company_slug: string
+          students_transferred: number
+        }[]
+      }
+      create_company_for_runner: {
+        Args: {
+          _billing_cycle: Database["public"]["Enums"]["company_billing_cycle"]
+          _company_name: string
+          _plan: Database["public"]["Enums"]["company_plan"]
+          _runner_user_id: string
+        }
+        Returns: {
+          company_id: string
+          company_name: string
+          company_slug: string
+          student_id: string
+        }[]
+      }
+      create_company_with_plan: {
+        Args: {
+          _billing_cycle: Database["public"]["Enums"]["company_billing_cycle"]
+          _name: string
+          _plan: Database["public"]["Enums"]["company_plan"]
+          _slug?: string
+        }
+        Returns: {
+          billing_cycle: Database["public"]["Enums"]["company_billing_cycle"]
+          created_at: string
+          expires_at: string
+          id: string
+          name: string
+          plan: Database["public"]["Enums"]["company_plan"]
+          slug: string
+          status: string
+        }[]
+      }
+      generate_unique_company_slug: { Args: { _name: string }; Returns: string }
       get_all_coaches: {
         Args: never
         Returns: {
@@ -574,6 +898,14 @@ export type Database = {
           status: Database["public"]["Enums"]["invite_status"]
         }[]
       }
+      get_my_access_status: {
+        Args: never
+        Returns: {
+          company_id: string
+          is_blocked: boolean
+          is_global_admin: boolean
+        }[]
+      }
       get_students_last_activity: {
         Args: never
         Returns: {
@@ -592,9 +924,91 @@ export type Database = {
         Args: { _company_id: string; _user_id: string }
         Returns: boolean
       }
+      is_company_owner: {
+        Args: { _company_id: string; _user_id: string }
+        Returns: boolean
+      }
+      provision_approved_coach_database: {
+        Args: {
+          _application_id?: string
+          _billing_cycle?: Database["public"]["Enums"]["company_billing_cycle"]
+          _company_name?: string
+          _plan?: Database["public"]["Enums"]["company_plan"]
+          _user_id?: string
+        }
+        Returns: {
+          application_approved: boolean
+          application_id: string
+          company_created: boolean
+          company_id: string
+          profile_created: boolean
+          role_granted: boolean
+          user_id: string
+        }[]
+      }
       reject_coach_application: {
         Args: { _application_id: string; _notes?: string }
         Returns: undefined
+      }
+      renew_company_access: {
+        Args: {
+          _billing_cycle: Database["public"]["Enums"]["company_billing_cycle"]
+          _company_id: string
+          _reason?: string
+        }
+        Returns: {
+          billing_cycle: Database["public"]["Enums"]["company_billing_cycle"]
+          expires_at: string
+          id: string
+          name: string
+          plan: Database["public"]["Enums"]["company_plan"]
+          previous_expires_at: string
+          slug: string
+          status: string
+          updated_at: string
+        }[]
+      }
+      student_company_access_active: {
+        Args: { _student_id: string }
+        Returns: boolean
+      }
+      transfer_coach_to_company: {
+        Args: {
+          _coach_user_id: string
+          _role: Database["public"]["Enums"]["company_role"]
+          _student_ids?: string[]
+          _target_company_id: string
+        }
+        Returns: {
+          company_id: string
+          role: Database["public"]["Enums"]["company_role"]
+          students_transferred: number
+          user_id: string
+        }[]
+      }
+      update_company_plan: {
+        Args: {
+          _company_id: string
+          _new_plan: Database["public"]["Enums"]["company_plan"]
+          _reason?: string
+        }
+        Returns: {
+          created_at: string
+          id: string
+          name: string
+          plan: Database["public"]["Enums"]["company_plan"]
+          slug: string
+          status: string
+          updated_at: string
+        }[]
+      }
+      update_own_company_name: {
+        Args: { _company_id: string; _new_name: string }
+        Returns: {
+          id: string
+          name: string
+          slug: string
+        }[]
       }
     }
     Enums: {
@@ -613,8 +1027,20 @@ export type Database = {
         | "coach_removed"
         | "runner_added"
         | "runner_removed"
+        | "user_email_confirmed_manual"
+        | "coach_provisioning_attempt"
       coach_application_status: "pending" | "approved" | "rejected"
+      company_billing_cycle: "monthly" | "quarterly" | "semiannual" | "annual"
+      company_plan: "basico" | "completo"
+      company_plan_change_origin:
+        | "company_creation"
+        | "manual"
+        | "coach_company_backfill"
       company_role: "owner" | "admin" | "coach"
+      company_validity_change_origin:
+        | "company_creation"
+        | "manual_renewal"
+        | "existing_company_backfill"
       email_status: "sent" | "failed"
       invite_status: "pending" | "accepted" | "revoked"
       plan_status: "ativa" | "concluida" | "arquivada"
@@ -767,9 +1193,23 @@ export const Constants = {
         "coach_removed",
         "runner_added",
         "runner_removed",
+        "user_email_confirmed_manual",
+        "coach_provisioning_attempt",
       ],
       coach_application_status: ["pending", "approved", "rejected"],
+      company_billing_cycle: ["monthly", "quarterly", "semiannual", "annual"],
+      company_plan: ["basico", "completo"],
+      company_plan_change_origin: [
+        "company_creation",
+        "manual",
+        "coach_company_backfill",
+      ],
       company_role: ["owner", "admin", "coach"],
+      company_validity_change_origin: [
+        "company_creation",
+        "manual_renewal",
+        "existing_company_backfill",
+      ],
       email_status: ["sent", "failed"],
       invite_status: ["pending", "accepted", "revoked"],
       plan_status: ["ativa", "concluida", "arquivada"],
@@ -780,3 +1220,4 @@ export const Constants = {
     },
   },
 } as const
+

@@ -39,7 +39,11 @@ import { PlanAllPhasesSummary, type PhaseBlock } from "@/components/planilha/Pla
 import { getActivePlanSource } from "@/lib/plan-to-weeks";
 import { PlanSourceBadge, PlanAdvancedCustomizationNotice } from "@/components/planilha/PlanSourceNotice";
 
-export const Route = createFileRoute("/_authenticated/planilha-5km")({ component: Planilha5kmPage });
+export const Route = createFileRoute("/_authenticated/planilha-5km")({
+  // ?aluno=<studentId> pré-seleciona o aluno (botão "Abrir" no histórico de planilhas do aluno).
+  validateSearch: (s: Record<string, unknown>): { aluno?: string } => ({ aluno: typeof s.aluno === "string" ? s.aluno : undefined }),
+  component: Planilha5kmPage,
+});
 
 type SavedZone = {
   id: ZoneId; level: string; pseMin: number; pseMax: number; phrase: string;
@@ -56,7 +60,9 @@ function Planilha5kmPage() {
 
   const locksQuery = useQuery({ queryKey: ["training-plan-locks"], queryFn: () => getLocksFn() });
 
-  const [studentId, setStudentId] = useState<string>("");
+  const { aluno } = Route.useSearch();
+
+  const [studentId, setStudentId] = useState<string>(aluno ?? "");
   const [level, setLevel] = useState<1 | 2>(1);
   const [daysPerWeek, setDaysPerWeek] = useState<number>(3);
   const [weekDays, setWeekDays] = useState<DayCode[]>(["TER", "QUI", "SAB"]);

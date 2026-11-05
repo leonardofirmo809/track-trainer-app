@@ -372,18 +372,30 @@ function PerfilAluno() {
                           </div>
                         </TableCell>
                         <TableCell className="text-right">
-                          {editPerms.canCustomizeTraining ? (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              title="Personalização livre da prescrição — sobrescreve a visualização do aluno com semanas e sessões editadas manualmente."
-                              onClick={() => openAdvancedEditor(p.id)}
-                            >
-                              <Settings2 className="h-3.5 w-3.5 mr-1" /> Editor avançado
-                            </Button>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">—</span>
-                          )}
+                          <div className="flex items-center justify-end gap-2">
+                            {/* A página da distância sempre exibe a planilha ativa daquele tipo,
+                                então "Abrir" só faz sentido para planilhas ativas. */}
+                            {p.status === "ativa" && (
+                              <Button size="sm" variant="outline" asChild>
+                                <Link to={`/planilha-${p.plan_type}` as const} search={{ aluno: studentId }}>
+                                  <Eye className="h-3.5 w-3.5 mr-1" /> Abrir
+                                </Link>
+                              </Button>
+                            )}
+                            {editPerms.canCustomizeTraining && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                title="Personalização livre da prescrição — sobrescreve a visualização do aluno com semanas e sessões editadas manualmente."
+                                onClick={() => openAdvancedEditor(p.id)}
+                              >
+                                <Settings2 className="h-3.5 w-3.5 mr-1" /> Editor avançado
+                              </Button>
+                            )}
+                            {p.status !== "ativa" && !editPerms.canCustomizeTraining && (
+                              <span className="text-xs text-muted-foreground">—</span>
+                            )}
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))}

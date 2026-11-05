@@ -86,9 +86,18 @@ function AlunosList() {
   const remove = async () => {
     if (!removeTarget) return;
     setRemoving(true);
-    const { error } = await supabase.from("students").delete().eq("id", removeTarget.id);
+    // RLS não gera erro ao bloquear um DELETE — só remove 0 linhas. Sem o
+    // .select(), a tela dizia "Aluno removido." sem ter removido nada.
+    const { data: removed, error } = await supabase
+      .from("students")
+      .delete()
+      .eq("id", removeTarget.id)
+      .select("id");
     setRemoving(false);
     if (error) return toast.error(error.message);
+    if (!removed?.length) {
+      return toast.error("Você não tem permissão para remover este aluno. Apenas o treinador responsável pode removê-lo.");
+    }
     toast.success("Aluno removido.");
     setRemoveTarget(null);
     qc.invalidateQueries({ queryKey: ["students"] });

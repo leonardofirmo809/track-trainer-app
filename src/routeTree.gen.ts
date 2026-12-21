@@ -36,6 +36,7 @@ import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedCorredorIndexRouteImport } from './routes/_authenticated/corredor.index'
 import { Route as AuthenticatedAlunosIndexRouteImport } from './routes/_authenticated/alunos.index'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin.index'
+import { Route as IntegracoesGarminIndisponivelRouteImport } from './routes/integracoes.garmin.indisponivel'
 import { Route as AuthenticatedCorredorOnboardingRouteImport } from './routes/_authenticated/corredor.onboarding'
 import { Route as AuthenticatedCorredorAvaliacaoRouteImport } from './routes/_authenticated/corredor.avaliacao'
 import { Route as AuthenticatedAlunosNovoRouteImport } from './routes/_authenticated/alunos.novo'
@@ -47,6 +48,7 @@ import { Route as AuthenticatedAdminConfiguracoesRouteImport } from './routes/_a
 import { Route as AuthenticatedAdminAuditoriaRouteImport } from './routes/_authenticated/admin.auditoria'
 import { Route as AuthenticatedAdminAlunosRouteImport } from './routes/_authenticated/admin.alunos'
 import { Route as AuthenticatedCorredorPlanilhaIndexRouteImport } from './routes/_authenticated/corredor.planilha.index'
+import { Route as ApiIntegrationsGarminCallbackRouteImport } from './routes/api/integrations.garmin.callback'
 import { Route as AuthenticatedIntegracoesStravaCallbackRouteImport } from './routes/_authenticated/integracoes.strava.callback'
 import { Route as AuthenticatedCorredorPlanilhaNovaRouteImport } from './routes/_authenticated/corredor.planilha.nova'
 import { Route as AuthenticatedAlunosStudentIdPrescricaoPlanIdRouteImport } from './routes/_authenticated/alunos.$studentId.prescricao.$planId'
@@ -191,6 +193,12 @@ const AuthenticatedAdminIndexRoute = AuthenticatedAdminIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AuthenticatedAdminRoute,
 } as any)
+const IntegracoesGarminIndisponivelRoute =
+  IntegracoesGarminIndisponivelRouteImport.update({
+    id: '/integracoes/garmin/indisponivel',
+    path: '/integracoes/garmin/indisponivel',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AuthenticatedCorredorOnboardingRoute =
   AuthenticatedCorredorOnboardingRouteImport.update({
     id: '/corredor/onboarding',
@@ -256,6 +264,12 @@ const AuthenticatedCorredorPlanilhaIndexRoute =
     path: '/corredor/planilha/',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const ApiIntegrationsGarminCallbackRoute =
+  ApiIntegrationsGarminCallbackRouteImport.update({
+    id: '/api/integrations/garmin/callback',
+    path: '/api/integrations/garmin/callback',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AuthenticatedIntegracoesStravaCallbackRoute =
   AuthenticatedIntegracoesStravaCallbackRouteImport.update({
     id: '/integracoes/strava/callback',
@@ -309,11 +323,13 @@ export interface FileRoutesByFullPath {
   '/alunos/novo': typeof AuthenticatedAlunosNovoRoute
   '/corredor/avaliacao': typeof AuthenticatedCorredorAvaliacaoRoute
   '/corredor/onboarding': typeof AuthenticatedCorredorOnboardingRoute
+  '/integracoes/garmin/indisponivel': typeof IntegracoesGarminIndisponivelRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/alunos/': typeof AuthenticatedAlunosIndexRoute
   '/corredor/': typeof AuthenticatedCorredorIndexRoute
   '/corredor/planilha/nova': typeof AuthenticatedCorredorPlanilhaNovaRoute
   '/integracoes/strava/callback': typeof AuthenticatedIntegracoesStravaCallbackRoute
+  '/api/integrations/garmin/callback': typeof ApiIntegrationsGarminCallbackRoute
   '/corredor/planilha/': typeof AuthenticatedCorredorPlanilhaIndexRoute
   '/alunos/$studentId/prescricao/$planId': typeof AuthenticatedAlunosStudentIdPrescricaoPlanIdRoute
 }
@@ -350,11 +366,13 @@ export interface FileRoutesByTo {
   '/alunos/novo': typeof AuthenticatedAlunosNovoRoute
   '/corredor/avaliacao': typeof AuthenticatedCorredorAvaliacaoRoute
   '/corredor/onboarding': typeof AuthenticatedCorredorOnboardingRoute
+  '/integracoes/garmin/indisponivel': typeof IntegracoesGarminIndisponivelRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/alunos': typeof AuthenticatedAlunosIndexRoute
   '/corredor': typeof AuthenticatedCorredorIndexRoute
   '/corredor/planilha/nova': typeof AuthenticatedCorredorPlanilhaNovaRoute
   '/integracoes/strava/callback': typeof AuthenticatedIntegracoesStravaCallbackRoute
+  '/api/integrations/garmin/callback': typeof ApiIntegrationsGarminCallbackRoute
   '/corredor/planilha': typeof AuthenticatedCorredorPlanilhaIndexRoute
   '/alunos/$studentId/prescricao/$planId': typeof AuthenticatedAlunosStudentIdPrescricaoPlanIdRoute
 }
@@ -394,11 +412,13 @@ export interface FileRoutesById {
   '/_authenticated/alunos/novo': typeof AuthenticatedAlunosNovoRoute
   '/_authenticated/corredor/avaliacao': typeof AuthenticatedCorredorAvaliacaoRoute
   '/_authenticated/corredor/onboarding': typeof AuthenticatedCorredorOnboardingRoute
+  '/integracoes/garmin/indisponivel': typeof IntegracoesGarminIndisponivelRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/_authenticated/alunos/': typeof AuthenticatedAlunosIndexRoute
   '/_authenticated/corredor/': typeof AuthenticatedCorredorIndexRoute
   '/_authenticated/corredor/planilha/nova': typeof AuthenticatedCorredorPlanilhaNovaRoute
   '/_authenticated/integracoes/strava/callback': typeof AuthenticatedIntegracoesStravaCallbackRoute
+  '/api/integrations/garmin/callback': typeof ApiIntegrationsGarminCallbackRoute
   '/_authenticated/corredor/planilha/': typeof AuthenticatedCorredorPlanilhaIndexRoute
   '/_authenticated/alunos/$studentId/prescricao/$planId': typeof AuthenticatedAlunosStudentIdPrescricaoPlanIdRoute
 }
@@ -438,11 +458,13 @@ export interface FileRouteTypes {
     | '/alunos/novo'
     | '/corredor/avaliacao'
     | '/corredor/onboarding'
+    | '/integracoes/garmin/indisponivel'
     | '/admin/'
     | '/alunos/'
     | '/corredor/'
     | '/corredor/planilha/nova'
     | '/integracoes/strava/callback'
+    | '/api/integrations/garmin/callback'
     | '/corredor/planilha/'
     | '/alunos/$studentId/prescricao/$planId'
   fileRoutesByTo: FileRoutesByTo
@@ -479,11 +501,13 @@ export interface FileRouteTypes {
     | '/alunos/novo'
     | '/corredor/avaliacao'
     | '/corredor/onboarding'
+    | '/integracoes/garmin/indisponivel'
     | '/admin'
     | '/alunos'
     | '/corredor'
     | '/corredor/planilha/nova'
     | '/integracoes/strava/callback'
+    | '/api/integrations/garmin/callback'
     | '/corredor/planilha'
     | '/alunos/$studentId/prescricao/$planId'
   id:
@@ -522,11 +546,13 @@ export interface FileRouteTypes {
     | '/_authenticated/alunos/novo'
     | '/_authenticated/corredor/avaliacao'
     | '/_authenticated/corredor/onboarding'
+    | '/integracoes/garmin/indisponivel'
     | '/_authenticated/admin/'
     | '/_authenticated/alunos/'
     | '/_authenticated/corredor/'
     | '/_authenticated/corredor/planilha/nova'
     | '/_authenticated/integracoes/strava/callback'
+    | '/api/integrations/garmin/callback'
     | '/_authenticated/corredor/planilha/'
     | '/_authenticated/alunos/$studentId/prescricao/$planId'
   fileRoutesById: FileRoutesById
@@ -547,6 +573,8 @@ export interface RootRouteChildren {
   RecuperarSenhaRoute: typeof RecuperarSenhaRoute
   SignupRoute: typeof SignupRoute
   TermosDeUsoRoute: typeof TermosDeUsoRoute
+  IntegracoesGarminIndisponivelRoute: typeof IntegracoesGarminIndisponivelRoute
+  ApiIntegrationsGarminCallbackRoute: typeof ApiIntegrationsGarminCallbackRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -740,6 +768,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminIndexRouteImport
       parentRoute: typeof AuthenticatedAdminRoute
     }
+    '/integracoes/garmin/indisponivel': {
+      id: '/integracoes/garmin/indisponivel'
+      path: '/integracoes/garmin/indisponivel'
+      fullPath: '/integracoes/garmin/indisponivel'
+      preLoaderRoute: typeof IntegracoesGarminIndisponivelRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/corredor/onboarding': {
       id: '/_authenticated/corredor/onboarding'
       path: '/corredor/onboarding'
@@ -816,6 +851,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/corredor/planilha/'
       preLoaderRoute: typeof AuthenticatedCorredorPlanilhaIndexRouteImport
       parentRoute: typeof AuthenticatedRoute
+    }
+    '/api/integrations/garmin/callback': {
+      id: '/api/integrations/garmin/callback'
+      path: '/api/integrations/garmin/callback'
+      fullPath: '/api/integrations/garmin/callback'
+      preLoaderRoute: typeof ApiIntegrationsGarminCallbackRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_authenticated/integracoes/strava/callback': {
       id: '/_authenticated/integracoes/strava/callback'
@@ -945,6 +987,8 @@ const rootRouteChildren: RootRouteChildren = {
   RecuperarSenhaRoute: RecuperarSenhaRoute,
   SignupRoute: SignupRoute,
   TermosDeUsoRoute: TermosDeUsoRoute,
+  IntegracoesGarminIndisponivelRoute: IntegracoesGarminIndisponivelRoute,
+  ApiIntegrationsGarminCallbackRoute: ApiIntegrationsGarminCallbackRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

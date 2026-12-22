@@ -1,0 +1,245 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { CheckCircle2, Watch } from "lucide-react";
+import { toast } from "sonner";
+import { getGarminStatus, startGarminConnection } from "@/lib/garmin.functions";
+import {
+  GARMIN_OFFERED_PURPOSES,
+  garminConsentSigner,
+  type GarminPurpose,
+} from "@/lib/garmin-consent";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+
+type Offered = (typeof GARMIN_OFFERED_PURPOSES)[number];
+
+// Alterou estes textos? Atualize GARMIN_CONSENT_VERSION.
+const PURPOSE_TEXT: Record<Offered, { title: string; description: string }> = {
+  activities: {
+    title: "Receber minhas atividades",
+    description: "Data, distância, tempo, ritmo e frequência cardíaca dos treinos gravados.",
+  },
+  workouts: {
+    title: "Enviar treinos para o meu Garmin",
+    description: "Os treinos da sua planilha aparecem no seu relógio.",
+  },
+};
+
+const OUTCOME_TEXT: Record<string, string> = {
+  recusado: "A autorização não foi concluída na Garmin. Nenhuma conta foi conectada.",
+  expirado: "O pedido de conexão expirou ou veio de outro navegador. Tente conectar de novo.",
+  "em-uso": "Essa conta Garmin já está conectada a outro atleta no 8020Pace.",
+  erro: "Não foi possível concluir a conexão com a Garmin. Tente novamente em alguns minutos.",
+};
+
+export function GarminCard({ outcome }: { outcome?: string }) {
+  const [open, setOpen] = useState(false);
+  const statusQ = useQuery({
+    queryKey: ["garmin-status"],
+    queryFn: () => getGarminStatus(),
+    staleTime: 30_000,
+  });
+  const status = statusQ.data;
+  if (!status?.available) return null;
+
+  return (
+    <Card>
+      <CardHeader>
+        <div className="flex items-center gap-2">
+          <Watch className="size-4 text-muted-foreground" />
+          <CardTitle className="text-base">Garmin Connect</CardTitle>
+          {status.connected && (
+            <Badge variant="outline" className="text-xs border-emerald-500 text-emerald-600">
+              <CheckCircle2 className="size-3 mr-1" />
+              Conectado
+            </Badge>
+          )}
+        </div>
+        <CardDescription>
+          {status.connected
+            ? `Conectado em ${new Date(status.connectedAt).toLocaleDateString("pt-BR")}.`
+            : "Conecte sua conta Garmin ao 8020Pace. Você escolhe o que compartilhar."}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {!status.connected && outcome && OUTCOME_TEXT[outcome] && (
+          <p role="alert" className="text-sm text-destructive">
+            {OUTCOME_TEXT[outcome]}
+          </p>
+        )}
+        {status.connected ? (
+          <PurposeSummary active={status.activePurposes} />
+        ) : (
+          <Button onClick={() => setOpen(true)}>Conectar Garmin</Button>
+        )}
+      </CardContent>
+      {!status.connected && (
+        <ConsentDialog open={open} onOpenChange={setOpen} knownSigner={status.signer} />
+      )}
+    </Card>
+  );
+}
+
+function PurposeSummary({ active }: { active: GarminPurpose[] }) {
+  return (
+    <ul className="space-y-1 text-sm">
+      {GARMIN_OFFERED_PURPOSES.map((p) => (
+        <li key={p} className="flex justify-between gap-4">
+          <span>{PURPOSE_TEXT[p].title}</span>
+          <span className="text-muted-foreground">
+            {active.includes(p) ? "Autorizado" : "Não autorizado"}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ConsentDialog({
+  open,
+  onOpenChange,
+  knownSigner,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  knownSigner: ReturnType<typeof garminConsentSigner>;
+}) {
+  const [purposes, setPurposes] = useState<Offered[]>([]);
+  const [accepted, setAccepted] = useState(false);
+  const [birthDate, setBirthDate] = useState("");
+  const [guardianName, setGuardianName] = useState("");
+  const [sending, setSending] = useState(false);
+
+  // O servidor refaz esta conta; aqui é só para mostrar os campos certos.
+  const signer =
+    knownSigner === "unknown"
+      ? garminConsentSigner(birthDate, new Date().toLocaleDateString("en-CA"))
+      : knownSigner;
+  const ready =
+    purposes.length > 0 &&
+    accepted &&
+    signer !== "unknown" &&
+    (signer === "athlete" || guardianName.trim() !== "");
+
+  async function handleSubmit(ev: React.FormEvent) {
+    ev.preventDefault();
+    if (!ready) return;
+    setSending(true);
+    try {
+      const { url } = await startGarminConnection({
+        data: {
+          purposes,
+          accepted: true,
+          birthDate: birthDate || undefined,
+          guardianName: signer === "guardian" ? guardianName : undefined,
+        },
+      });
+      window.location.href = url;
+    } catch (e) {
+      toast.error(
+        e instanceof Response
+          ? await e.text()
+          : e instanceof Error
+            ? e.message
+            : "Não foi possível iniciar a conexão com a Garmin.",
+      );
+      setSending(false);
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>Conectar Garmin</DialogTitle>
+            <DialogDescription>
+              Escolha o que autorizar. Depois, você confirma na página da Garmin.
+            </DialogDescription>
+          </DialogHeader>
+
+          {GARMIN_OFFERED_PURPOSES.map((p) => (
+            <div key={p} className="flex items-start gap-3">
+              <Checkbox
+                id={`garmin-${p}`}
+                checked={purposes.includes(p)}
+                onCheckedChange={(on) =>
+                  setPurposes((old) => (on === true ? [...old, p] : old.filter((x) => x !== p)))
+                }
+              />
+              <div className="space-y-1">
+                <Label htmlFor={`garmin-${p}`}>{PURPOSE_TEXT[p].title}</Label>
+                <p className="text-sm text-muted-foreground">{PURPOSE_TEXT[p].description}</p>
+              </div>
+            </div>
+          ))}
+
+          {knownSigner === "unknown" && (
+            <div className="space-y-1.5">
+              <Label htmlFor="garmin-birth">Data de nascimento do atleta</Label>
+              <Input
+                id="garmin-birth"
+                type="date"
+                value={birthDate}
+                onChange={(e) => setBirthDate(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">Fica salva no seu cadastro.</p>
+            </div>
+          )}
+
+          {signer === "guardian" && (
+            <div className="space-y-1.5">
+              <Label htmlFor="garmin-guardian">Nome completo do responsável legal</Label>
+              <Input
+                id="garmin-guardian"
+                value={guardianName}
+                maxLength={120}
+                onChange={(e) => setGuardianName(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                O atleta tem menos de 18 anos: quem autoriza é o responsável.
+              </p>
+            </div>
+          )}
+
+          <div className="flex items-start gap-3 border-t pt-4">
+            <Checkbox
+              id="garmin-accept"
+              checked={accepted}
+              onCheckedChange={(on) => setAccepted(on === true)}
+            />
+            <Label htmlFor="garmin-accept" className="leading-snug">
+              {signer === "guardian"
+                ? "Sou o responsável legal pelo atleta e autorizo o 8020Pace a usar os dados marcados acima."
+                : "Autorizo o 8020Pace a usar os dados marcados acima."}
+            </Label>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Sua assessoria não vê estes dados sem uma autorização separada.
+          </p>
+
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={!ready || sending}>
+              {sending ? "Abrindo a Garmin…" : "Continuar na Garmin"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

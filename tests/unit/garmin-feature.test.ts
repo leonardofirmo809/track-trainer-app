@@ -7,7 +7,10 @@ import {
   GARMIN_CONNECTION_ENABLED,
   GARMIN_REDIRECT_URI,
   GARMIN_UNAVAILABLE_PATH,
+  garminOutcomeResponse,
   garminUnavailableResponse,
+  isGarminCallbackOpen,
+  isGarminEnabledFor,
 } from "../../src/lib/garmin-feature.ts";
 
 test("Garmin connection is off", () => {
@@ -28,14 +31,35 @@ test("disabled callback redirects to the notice without query params or caching"
   assert.equal(res.headers.get("set-cookie"), null);
 });
 
-test("callback route file never touches the request, database or network", () => {
+test("without the flag, only listed test users are enabled", () => {
+  for (const empty of [undefined, "", " , "]) {
+    assert.equal(isGarminEnabledFor("a", empty), false);
+    assert.equal(isGarminEnabledFor("", empty), false);
+    assert.equal(isGarminCallbackOpen(empty), false);
+  }
+  assert.equal(isGarminEnabledFor("a", "b, a"), true);
+  assert.equal(isGarminEnabledFor("a", "ab"), false);
+  assert.equal(isGarminCallbackOpen("b"), true);
+});
+
+test("callback checks the switch before touching request, secrets or database", () => {
   const src = readFileSync(
     new URL("../../src/routes/api/integrations.garmin.callback.ts", import.meta.url),
     "utf8",
   );
-  for (const forbidden of ["request", "supabase", "fetch(", "process.env", "console."]) {
-    assert.ok(!src.includes(forbidden), `route must not reference "${forbidden}"`);
-  }
+  const handler = src.slice(src.indexOf("GET:"));
+  const gate = handler.indexOf("if (!isGarminCallbackOpen(testUsers))");
+  assert.ok(gate > 0);
+  for (const use of ["request.url", "getCookie(", "loadGarminConfig(", "supabaseAdmin"])
+    assert.ok(handler.indexOf(use) > gate, `"${use}" must come after the switch`);
+});
+
+test("outcome redirect clears the cookie and is not cached", () => {
+  const res = garminOutcomeResponse("em-uso");
+  assert.equal(res.status, 303);
+  assert.equal(res.headers.get("location"), "/minha-conta?garmin=em-uso");
+  assert.match(res.headers.get("set-cookie") ?? "", /^__Secure-garmin_oauth=;.*Max-Age=0/);
+  assert.equal(res.headers.get("cache-control"), "no-store");
 });
 
 test("public logo is a PNG of exactly 300x300", () => {

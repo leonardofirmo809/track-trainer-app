@@ -4,6 +4,13 @@
 export const GARMIN_PURPOSES = ["activities", "health", "workouts", "courses"] as const;
 export type GarminPurpose = (typeof GARMIN_PURPOSES)[number];
 
+// Só pedimos o que o app vai usar. Saúde e percursos ficam de fora até existir
+// uma função para eles.
+export const GARMIN_OFFERED_PURPOSES = ["activities", "workouts"] as const;
+
+/** Mudou o texto do consentimento na tela? Mude a versão. */
+export const GARMIN_CONSENT_VERSION = "2026-12-22";
+
 // Nomes conforme a especificação OAuth2 PKCE da Garmin (endpoint de permissões).
 export const GARMIN_PERMISSION_FOR: Record<GarminPurpose, string> = {
   activities: "ACTIVITY_EXPORT",

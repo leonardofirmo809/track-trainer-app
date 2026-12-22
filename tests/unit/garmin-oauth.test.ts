@@ -1,0 +1,180 @@
+// Run with: node --test tests/unit
+// Fluxo de conexão Garmin de ponta a ponta com a Garmin simulada. Sem rede ou banco.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { decryptGarminSecret } from "../../src/lib/garmin-crypto.server.ts";
+import { GARMIN_REDIRECT_URI } from "../../src/lib/garmin-feature.ts";
+import {
+  finishGarminOAuth,
+  loadGarminConfig,
+  startGarminOAuth,
+  type GarminDeps,
+  type GarminNewConnection,
+  type GarminStore,
+} from "../../src/lib/garmin-oauth.server.ts";
+import { createGarminMock } from "../support/garmin-mock.ts";
+
+const env = {
+  GARMIN_CLIENT_ID: "cliente-ficticio",
+  GARMIN_CLIENT_SECRET: "segredo-ficticio",
+  GARMIN_TOKEN_KEYS: `1:${randomBytes(32).toString("base64")}`,
+};
+const ATHLETE = { userId: "garmin-1", permissions: ["ACTIVITY_EXPORT"] };
+const everyone = () => true;
+
+function memoryStore() {
+  const states = new Map<string, Parameters<GarminStore["saveState"]>[0]>();
+  const connections = new Map<string, GarminNewConnection>();
+  const store: GarminStore = {
+    async saveState(row) {
+      states.set(row.stateHash, row);
+    },
+    async consumeState(stateHash, browserHash) {
+      const row = states.get(stateHash);
+      if (!row || row.browserHash !== browserHash) return null;
+      states.delete(stateHash);
+      return row;
+    },
+    async saveConnection(row) {
+      for (const c of connections.values())
+        if (c.garminUserId === row.garminUserId && c.userId !== row.userId) return "in_use";
+      connections.set(row.userId, row);
+      return "saved";
+    },
+  };
+  return { store, states, connections };
+}
+
+async function setup(fetchOverride?: GarminDeps["fetch"]) {
+  const garmin = createGarminMock({
+    clientId: env.GARMIN_CLIENT_ID,
+    clientSecret: env.GARMIN_CLIENT_SECRET,
+    redirectUri: GARMIN_REDIRECT_URI,
+  });
+  const memory = memoryStore();
+  const deps = {
+    config: await loadGarminConfig(env),
+    store: memory.store,
+    fetch: fetchOverride ?? garmin.fetch,
+  };
+  return { garmin, deps, ...memory };
+}
+
+test("connects and stores only encrypted tokens", async () => {
+  const { garmin, deps, states, connections } = await setup();
+  const { url, browserToken } = await startGarminOAuth(deps, "atleta-a");
+  const saved = JSON.stringify([...states.values()]);
+  assert.ok(!saved.includes(new URL(url).searchParams.get("state")!));
+  assert.ok(!saved.includes(browserToken));
+  assert.ok(!url.includes(env.GARMIN_CLIENT_SECRET) && !url.includes(browserToken));
+
+  const before = Date.now();
+  const params = garmin.approve(url, ATHLETE).searchParams;
+  assert.equal(await finishGarminOAuth(deps, { params, browserToken }, everyone), "conectado");
+
+  const row = connections.get("atleta-a")!;
+  assert.equal(row.garminUserId, "garmin-1");
+  assert.deepEqual(row.permissions, ["ACTIVITY_EXPORT"]);
+  assert.match(row.accessTokenEnc, /^v1\./);
+  const lifetime = Date.parse(row.accessExpiresAt) - before;
+  assert.ok(lifetime >= 86_400_000 && lifetime < 86_410_000);
+  const access = await decryptGarminSecret(deps.config.ring, row.accessTokenEnc, {
+    userId: "atleta-a",
+    field: "access_token",
+  });
+  const res = await garmin.fetch("https://apis.garmin.com/wellness-api/rest/user/id", {
+    headers: { Authorization: `Bearer ${access}` },
+  });
+  assert.deepEqual(await res.json(), { userId: "garmin-1" });
+
+  assert.equal(
+    await finishGarminOAuth(deps, { params, browserToken }, everyone),
+    "expirado",
+    "o retorno não pode ser repetido",
+  );
+});
+
+test("another browser cannot finish the connection, and does not burn the attempt", async () => {
+  const { garmin, deps, connections } = await setup();
+  const { url, browserToken } = await startGarminOAuth(deps, "atleta-a");
+  const other = await startGarminOAuth(deps, "atleta-b");
+  const params = garmin.approve(url, ATHLETE).searchParams;
+  for (const wrong of [undefined, "", other.browserToken])
+    assert.equal(
+      await finishGarminOAuth(deps, { params, browserToken: wrong }, everyone),
+      "expirado",
+    );
+  assert.equal(connections.size, 0);
+  assert.equal(await finishGarminOAuth(deps, { params, browserToken }, everyone), "conectado");
+});
+
+test("missing state, refusal and a disabled user never reach Garmin", async () => {
+  const { deps } = await setup(async () => assert.fail("não deveria chamar a Garmin"));
+  assert.equal(
+    await finishGarminOAuth(
+      deps,
+      { params: new URLSearchParams({ code: "x" }), browserToken: "y" },
+      everyone,
+    ),
+    "expirado",
+  );
+  const back = async (extra: Record<string, string>, enabled: () => boolean) => {
+    const { url, browserToken } = await startGarminOAuth(deps, "atleta-a");
+    const state = new URL(url).searchParams.get("state")!;
+    const params = new URLSearchParams({ state, ...extra });
+    return finishGarminOAuth(deps, { params, browserToken }, enabled);
+  };
+  assert.equal(await back({ error: "access_denied" }, everyone), "recusado");
+  assert.equal(await back({ code: "x" }, () => false), "erro");
+});
+
+test("a Garmin account already used by another athlete is refused, keeping the first", async () => {
+  const { garmin, deps, connections } = await setup();
+  const connect = async (user: string) => {
+    const { url, browserToken } = await startGarminOAuth(deps, user);
+    const params = garmin.approve(url, ATHLETE).searchParams;
+    return finishGarminOAuth(deps, { params, browserToken }, everyone);
+  };
+  assert.equal(await connect("atleta-a"), "conectado");
+  assert.equal(await connect("atleta-b"), "em-uso");
+  assert.deepEqual([...connections.keys()], ["atleta-a"]);
+});
+
+test("Garmin failures save nothing and never leak the response body", async () => {
+  const body = { access_token: "TOKEN-VAZADO" };
+  const ok = { ...body, refresh_token: "r", expires_in: 60 };
+  const cases: Array<[string, GarminDeps["fetch"]]> = [
+    ["token respondeu 401", async () => Response.json(body, { status: 401 })],
+    ["inesperada em token", async () => Response.json(body)],
+    ["inesperada em token", async () => new Response("<html>TOKEN-VAZADO")],
+    ["inesperada em id", async (u) => Response.json(u.endsWith("/token") ? ok : [])],
+    [
+      "inesperada em permissions",
+      async (u) =>
+        Response.json(u.endsWith("/token") ? ok : u.endsWith("/id") ? { userId: "g" } : {}),
+    ],
+  ];
+  for (const [message, fetch] of cases) {
+    const { deps, connections } = await setup(fetch);
+    const { url, browserToken } = await startGarminOAuth(deps, "atleta-a");
+    const params = new URLSearchParams({
+      state: new URL(url).searchParams.get("state")!,
+      code: "CODIGO",
+    });
+    await assert.rejects(
+      finishGarminOAuth(deps, { params, browserToken }, everyone),
+      (e: Error) => {
+        assert.ok(e.message.includes(message), e.message);
+        assert.ok(!/VAZADO|CODIGO/.test(e.message));
+        return true;
+      },
+    );
+    assert.equal(connections.size, 0);
+  }
+});
+
+test("missing credentials fail closed", async () => {
+  for (const name of Object.keys(env))
+    await assert.rejects(loadGarminConfig({ ...env, [name]: "" }), new RegExp("GARMIN_"));
+});

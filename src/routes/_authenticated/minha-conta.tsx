@@ -19,9 +19,15 @@ import {
   getMyStravaActivities,
 } from "@/lib/strava.functions";
 import { getMyCompany, updateMyCompanyName } from "@/lib/company-settings.functions";
+import { GarminCard } from "@/components/integracoes/GarminCard";
 import { STRAVA_CONNECTION_ENABLED } from "@/lib/strava-feature";
 
-export const Route = createFileRoute("/_authenticated/minha-conta")({ component: MinhaConta });
+export const Route = createFileRoute("/_authenticated/minha-conta")({
+  // Resultado da conexão Garmin, vindo do callback do servidor.
+  validateSearch: (s: Record<string, unknown>): { garmin?: string } =>
+    typeof s.garmin === "string" ? { garmin: s.garmin } : {},
+  component: MinhaConta,
+});
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -453,6 +459,7 @@ function CompanyCard({ company }: { company: { id: string; name: string; slug: s
 
 function MinhaConta() {
   const { user } = useAuth();
+  const { garmin: garminOutcome } = Route.useSearch();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [saving, setSaving] = useState(false);
@@ -546,7 +553,10 @@ function MinhaConta() {
       {/* Integrações */}
       <div>
         <h2 className="text-lg font-semibold mb-3">Integrações</h2>
-        <StravaCard />
+        <div className="space-y-4">
+          <GarminCard outcome={garminOutcome} />
+          <StravaCard />
+        </div>
       </div>
     </div>
   );

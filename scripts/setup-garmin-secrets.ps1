@@ -29,7 +29,7 @@ function New-RandomBytes {
 function Find-AthleteId($email) {
   if ($email -notmatch '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+$') { throw "E-mail invalido. Nada foi enviado." }
   $sql = "select u.id from auth.users u join public.students s on s.user_id = u.id where lower(u.email) = lower('$email')"
-  $out = (npx --no-install supabase db query --linked $sql) -join "`n"
+  $out = (npx --no-install supabase db query --linked -o json $sql) -join "`n"
   if ($LASTEXITCODE -ne 0) { throw "Nao consegui consultar o Supabase. Nada foi enviado." }
   $ids = @([regex]::Matches($out, '"id":\s*"([0-9a-f-]{36})"') | ForEach-Object { $_.Groups[1].Value })
   if ($ids.Count -ne 1) { throw "Esse e-mail nao tem cadastro de ATLETA no sistema. Nada foi enviado." }

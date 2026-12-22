@@ -1,6 +1,7 @@
 import { createStart, createMiddleware } from "@tanstack/react-start";
 
 import { renderErrorPage } from "./lib/error-page";
+import { asRefusal } from "./lib/refused-response";
 import { attachSupabaseAuth } from "@/integrations/supabase/auth-attacher";
 
 const errorMiddleware = createMiddleware().server(async ({ next }) => {
@@ -18,7 +19,15 @@ const errorMiddleware = createMiddleware().server(async ({ next }) => {
   }
 });
 
+// Recusa do servidor vira erro na tela, em vez de parecer sucesso.
+const refusalMiddleware = createMiddleware({ type: "function" }).client(async ({ next }) => {
+  const outcome = await next();
+  const refusal = await asRefusal((outcome as { result?: unknown }).result);
+  if (refusal) throw refusal;
+  return outcome;
+});
+
 export const startInstance = createStart(() => ({
-  functionMiddleware: [attachSupabaseAuth],
+  functionMiddleware: [refusalMiddleware, attachSupabaseAuth],
   requestMiddleware: [errorMiddleware],
 }));

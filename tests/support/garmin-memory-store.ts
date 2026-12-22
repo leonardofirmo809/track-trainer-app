@@ -14,6 +14,7 @@ type Row = Omit<GarminNewConnection, "accessExpiresAt"> & {
   disconnectRequested: boolean;
   lockUntil: string | null;
   reason: GarminDisconnectReason | null;
+  disconnectedAt?: string;
 };
 
 export function createGarminMemoryStore() {
@@ -53,6 +54,10 @@ export function createGarminMemoryStore() {
         reason: null,
       });
       return "saved";
+    },
+    async disconnectedSince(userId, since) {
+      const row = connections.get(userId);
+      return row?.status === "disconnected" && (row.disconnectedAt ?? "") > since;
     },
     async getLive(userId) {
       const row = live(userId);
@@ -100,6 +105,7 @@ export function createGarminMemoryStore() {
       if (!row || (expected !== null && row.refreshTokenEnc !== expected)) return false;
       Object.assign(row, {
         status: "disconnected",
+        disconnectedAt: new Date().toISOString(),
         reason,
         accessTokenEnc: "",
         refreshTokenEnc: "",

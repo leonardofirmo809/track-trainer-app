@@ -58,6 +58,8 @@ const OUTCOME_TEXT: Record<string, string> = {
   recusado: "A autorização não foi concluída na Garmin. Nenhuma conta foi conectada.",
   expirado: "O pedido de conexão expirou ou veio de outro navegador. Tente conectar de novo.",
   "em-uso": "Essa conta Garmin já está conectada a outro atleta no 8020Pace.",
+  aguarde:
+    "Você desconectou há pouco, e a Garmin leva alguns minutos para concluir. Espere 5 minutos e conecte de novo.",
   erro: "Não foi possível concluir a conexão com a Garmin. Tente novamente em alguns minutos.",
 };
 
@@ -150,7 +152,7 @@ function ConnectedPanel({
         result === "revoked"
           ? "Autorização retirada."
           : result === "disconnected"
-            ? "Garmin desconectada."
+            ? "Garmin desconectada. Se quiser conectar de novo, espere uns 5 minutos."
             : "Paramos de usar seus dados. A Garmin ainda vai confirmar a saída.",
       );
     } catch (e) {

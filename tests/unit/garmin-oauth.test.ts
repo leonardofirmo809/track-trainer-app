@@ -152,6 +152,31 @@ test("Garmin failures save nothing and never leak the response body", async () =
   }
 });
 
+test("a failed connection records step and status; right after leaving, asks to wait", async () => {
+  const { garmin, deps, events, connections } = await setup();
+  const attempt = async (fetch: GarminDeps["fetch"]) => {
+    const { url, browserToken } = await startGarminOAuth(deps, "atleta-a");
+    const params = garmin.approve(url, ATHLETE).searchParams;
+    return finishGarminOAuth({ ...deps, fetch }, { params, browserToken }, everyone);
+  };
+  const down: GarminDeps["fetch"] = async () => new Response(null, { status: 409 });
+  await assert.rejects(attempt(down));
+  assert.deepEqual(events.at(-1), {
+    userId: "atleta-a",
+    event: "connect_failed",
+    source: "athlete",
+    step: "token",
+    httpStatus: 409,
+  });
+
+  assert.equal(await attempt(deps.fetch), "conectado");
+  const row = connections.get("atleta-a")!;
+  Object.assign(row, { status: "disconnected", disconnectedAt: new Date().toISOString() });
+  assert.equal(await attempt(down), "aguarde");
+  row.disconnectedAt = new Date(Date.now() - 11 * 60_000).toISOString();
+  await assert.rejects(attempt(down));
+});
+
 test("missing credentials fail closed", async () => {
   for (const name of Object.keys(env))
     await assert.rejects(loadGarminConfig({ ...env, [name]: "" }), new RegExp("GARMIN_"));

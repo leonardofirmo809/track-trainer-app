@@ -19,6 +19,7 @@ export type GarminTokens = {
 
 /** Cita só a etapa e o status: o corpo da resposta pode conter tokens. */
 export class GarminApiError extends Error {
+  readonly step: string;
   readonly status: number | null;
   readonly invalidGrant: boolean;
   constructor(step: string, status: number | null, invalidGrant = false) {
@@ -27,6 +28,7 @@ export class GarminApiError extends Error {
         ? `Garmin: sem resposta válida em ${step}.`
         : `Garmin: ${step} respondeu ${status}.`,
     );
+    this.step = step;
     this.status = status;
     this.invalidGrant = invalidGrant;
   }

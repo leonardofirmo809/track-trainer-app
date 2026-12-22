@@ -85,6 +85,17 @@ export function createGarminStore(db: Db): GarminStore & GarminSessionStore {
       return "saved";
     },
 
+    async disconnectedSince(userId, since) {
+      const { data, error } = await connections()
+        .select("user_id")
+        .eq("user_id", userId)
+        .eq("status", "disconnected")
+        .gt("disconnected_at", since)
+        .maybeSingle();
+      check("disconnectedSince", error);
+      return data !== null;
+    },
+
     async getLive(userId) {
       const { data, error } = await connections()
         .select(LIVE_COLUMNS)
@@ -199,6 +210,7 @@ export function createGarminStore(db: Db): GarminStore & GarminSessionStore {
         purpose: e.purpose ?? null,
         reason: e.reason ?? null,
         http_status: e.httpStatus ?? null,
+        ...(e.step ? { step: e.step } : {}),
       });
       if (error) console.error(`[Garmin] auditoria de ${e.event} falhou (${error.code}).`);
     },

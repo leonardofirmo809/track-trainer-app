@@ -29,6 +29,8 @@ const MAINTENANCE_BATCH = 8;
 export type GarminDisconnectReason = "athlete" | "garmin" | "token_invalid" | "token_expired";
 export type GarminSource = "athlete" | "garmin" | "system";
 
+export type GarminConnectStep = "token" | "id" | "permissions" | "save";
+
 // Campos fechados de propósito: não há onde colocar token, código ou resposta.
 export type GarminAuditEvent = {
   userId: string;
@@ -37,6 +39,7 @@ export type GarminAuditEvent = {
     | "consent_revoked"
     | "connected"
     | "account_in_use"
+    | "connect_failed"
     | "refreshed"
     | "refresh_failed"
     | "disconnect_requested"
@@ -48,6 +51,7 @@ export type GarminAuditEvent = {
   purpose?: GarminPurpose;
   reason?: GarminDisconnectReason;
   httpStatus?: number | null;
+  step?: GarminConnectStep;
 };
 
 export type GarminLiveConnection = {

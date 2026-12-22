@@ -1,9 +1,10 @@
--- Desfaz 20261222120000_garmin_phase1_foundation e 20261222150000_garmin_lifecycle.
+-- Desfaz 20261222120000_garmin_phase1_foundation 20261222150000_garmin_lifecycle
+-- e 20261222190000_garmin_connect_failures.
 -- NÃO é uma migration: só rodar numa emergência, com aprovação.
 --
 -- Antes: desconectar as contas pelo app. Apagar as tabelas com alguém conectado
 -- perde os tokens, e a autorização continuaria aberta na Garmin.
--- Depois: npx supabase migration repair --linked --status reverted 20261222120000 20261222150000
+-- Depois: npx supabase migration repair --linked --status reverted 20261222120000 20261222150000 20261222190000
 --
 -- Só toca em objetos garmin_*. Sem CASCADE: se algo passar a depender deles, falha
 -- e nada é apagado.

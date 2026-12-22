@@ -14,6 +14,7 @@ import {
   randomGarminToken,
 } from "./garmin-crypto.server.ts";
 import {
+  GarminApiError,
   getGarminPermissions,
   getGarminUserId,
   requestGarminTokens,
@@ -21,7 +22,7 @@ import {
   type GarminFetch,
   type GarminTokens,
 } from "./garmin-api.server.ts";
-import type { GarminAuditEvent } from "./garmin-session.server.ts";
+import type { GarminAuditEvent, GarminConnectStep } from "./garmin-session.server.ts";
 import { GARMIN_REDIRECT_URI } from "./garmin-feature.ts";
 
 const AUTHORIZE_URL = "https://connect.garmin.com/oauth2Confirm";
@@ -52,6 +53,7 @@ export type GarminStore = {
     browserHash: string,
   ): Promise<{ userId: string; codeVerifierEnc: string } | null>;
   saveConnection(row: GarminNewConnection): Promise<"saved" | "in_use">;
+  disconnectedSince(userId: string, since: string): Promise<boolean>;
   audit(event: GarminAuditEvent): Promise<void>;
 };
 
@@ -61,7 +63,10 @@ export type GarminDeps = {
   fetch: GarminFetch;
 };
 
-export type GarminOutcome = "conectado" | "recusado" | "expirado" | "em-uso" | "erro";
+export type GarminOutcome = "conectado" | "recusado" | "expirado" | "em-uso" | "aguarde" | "erro";
+
+// Visto na prática: conectar logo após desconectar falhou, e minutos depois funcionou.
+const RECENT_DISCONNECT_MS = 10 * 60_000;
 
 export async function loadGarminConfig(
   env: Record<string, string | undefined>,
@@ -118,10 +123,33 @@ export async function finishGarminOAuth(
   const code = input.params.get("code");
   if (!code) return "recusado";
 
+  try {
+    return await exchangeAndSave({ config, store, fetch }, userId, code, saved.codeVerifierEnc);
+  } catch (e) {
+    const api = e instanceof GarminApiError ? e : null;
+    await store.audit({
+      userId,
+      event: "connect_failed",
+      source: "athlete",
+      step: api ? (api.step as GarminConnectStep) : "save",
+      httpStatus: api?.status ?? null,
+    });
+    const since = new Date(Date.now() - RECENT_DISCONNECT_MS).toISOString();
+    if (api && (await store.disconnectedSince(userId, since).catch(() => false))) return "aguarde";
+    throw e;
+  }
+}
+
+async function exchangeAndSave(
+  { config, store, fetch }: GarminDeps,
+  userId: string,
+  code: string,
+  codeVerifierEnc: string,
+): Promise<GarminOutcome> {
   const tokens = await requestGarminTokens(fetch, config, {
     grant_type: "authorization_code",
     code,
-    code_verifier: await decryptGarminSecret(config.ring, saved.codeVerifierEnc, {
+    code_verifier: await decryptGarminSecret(config.ring, codeVerifierEnc, {
       userId,
       field: "code_verifier",
     }),

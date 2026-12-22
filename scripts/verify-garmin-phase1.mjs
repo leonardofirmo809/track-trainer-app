@@ -44,7 +44,7 @@ const applied = probe.stdout.trim() === "t";
 const run = psql(
   [
     "BEGIN; SET LOCAL lock_timeout = '5s'; SET LOCAL client_min_messages = notice;",
-    applied ? "" : read("supabase/migrations/20261221120000_garmin_phase1_foundation.sql"),
+    applied ? "" : read("supabase/migrations/20261222120000_garmin_phase1_foundation.sql"),
     read("supabase/tests/garmin_phase1.sql"),
     "ROLLBACK;",
   ].join("\n"),

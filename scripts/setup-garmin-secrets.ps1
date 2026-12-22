@@ -70,7 +70,9 @@ if ($Teste) {
   exit
 }
 Write-Host "Destino: Worker $worker (app.8020pace.com.br), PRODUCAO. Serao criados 5 secrets GARMIN_*."
-if ((Read-Host "Digite ENVIAR para confirmar") -cne "ENVIAR") { throw "Cancelado. Nada foi enviado." }
+$answer = ""
+while ($answer.Trim() -notin "enviar", "cancelar") { $answer = [string](Read-Host "Digite enviar para confirmar, ou cancelar") }
+if ($answer.Trim() -eq "cancelar") { throw "Cancelado. Nada foi enviado." }
 $json | npx --no-install wrangler secret bulk --name $worker
 if ($LASTEXITCODE -ne 0) { throw "O Cloudflare recusou o envio. Me mande so o texto do erro." }
 

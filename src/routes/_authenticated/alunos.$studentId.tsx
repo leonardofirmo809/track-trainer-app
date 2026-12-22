@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { getStudentPermissions, updateStudent } from "@/lib/students.functions";
+import { getStudentNotes, getStudentPermissions, updateStudent } from "@/lib/students.functions";
 import { getStudentStravaActivities } from "@/lib/strava.functions";
 import { PrescricaoEditorSheet } from "@/components/prescricao/PrescricaoEditorSheet";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -78,9 +78,18 @@ function PerfilAluno() {
   const student = useQuery({
     queryKey: ["student", studentId],
     queryFn: async () => {
-      const { data, error } = await supabase.from("students").select("*").eq("id", studentId).single();
+      // notes vem da server function (coluna não exposta na API). Se ela falhar,
+      // a tela inteira falha: abrir a edição com notes vazio apagaria o texto.
+      const [{ data, error }, { notes }] = await Promise.all([
+        supabase
+          .from("students")
+          .select("id, full_name, email, phone, birth_date, gender, goal, level, target_distance, injury_history")
+          .eq("id", studentId)
+          .single(),
+        getStudentNotes({ data: { studentId } }),
+      ]);
       if (error) throw error;
-      return data;
+      return { ...data, notes };
     },
   });
 

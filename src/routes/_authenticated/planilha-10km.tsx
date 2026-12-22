@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { PlanilhaCustomizerSheet } from "@/components/planilha/PlanilhaCustomizerSheet";
+import { ATHLETE_PLAN_LOCKED_MESSAGE } from "@/lib/athlete-plan-lock";
 import { PlanStartDatePicker } from "@/components/planilha/plan-start-date-picker";
 import { PlanEndDatePicker } from "@/components/planilha/plan-end-date-picker";
 import { DistanceSelector } from "@/components/planilha/distance-selector";
@@ -200,6 +201,8 @@ function Planilha10kmPage() {
     }).filter((wk) => wk.sessions.length > 0);
   }, [weeks]);
 
+  const readOnly = dataQuery.data?.canEdit === false;
+
   async function persistConfig(opts: { phase?: 1 | 2 | 3 | 4 } = {}) {
     if (!studentId) return false;
     setSaving(true);
@@ -229,7 +232,8 @@ function Planilha10kmPage() {
 
   function changePhase(p: 1 | 2 | 3 | 4) {
     setPhase(p);
-    if (applied) void persistConfig({ phase: p });
+    // Atleta com treinador só navega entre as fases, sem salvar.
+    if (applied && !readOnly) void persistConfig({ phase: p });
   }
 
   async function handleExportPdf() {
@@ -339,6 +343,10 @@ function Planilha10kmPage() {
         <Card>
           <CardHeader><CardTitle>3. Configuração da semana</CardTitle></CardHeader>
           <CardContent className="space-y-4">
+            {readOnly && (
+              <p className="text-sm text-muted-foreground">{ATHLETE_PLAN_LOCKED_MESSAGE}</p>
+            )}
+            <fieldset disabled={readOnly} className="space-y-4">
             <div className="flex items-center gap-3 flex-wrap">
               <Label>Nível da planilha</Label>
               <Tabs value={String(level)} onValueChange={(v) => {
@@ -406,6 +414,7 @@ function Planilha10kmPage() {
               </Button>
               {applied && <span className="text-sm text-muted-foreground self-center">{saving ? "Salvando…" : "Salvo automaticamente"}</span>}
             </div>
+            </fieldset>
           </CardContent>
         </Card>
       )}
@@ -423,7 +432,7 @@ function Planilha10kmPage() {
                   variant="outline"
                   size="sm"
                   onClick={() => setEditorOpen(true)}
-                  disabled={activeSource === "advanced"}
+                  disabled={activeSource === "advanced" || readOnly}
                   title={activeSource === "advanced"
                     ? "Este plano tem uma personalização avançada ativa. Remova-a para usar o Ajustar modelo."
                     : "Ajustes pontuais nos treinos gerados pela planilha — mantém o vínculo com o modelo."}
@@ -435,13 +444,15 @@ function Planilha10kmPage() {
                   <Settings2 /> Ajustar modelo
                 </Button>
               )}
-              <PlanStartDatePicker
-                planId={dataQuery.data?.plan?.id ?? null}
-                initialStartDate={(dataQuery.data?.plan as { start_date?: string | null } | null)?.start_date ?? null}
-                fallbackDate={dataQuery.data?.plan?.created_at ?? null}
-                invalidateQueryKey={["planilha-10km", studentId] as const}
-                onChange={setPdfStartDate}
-              />
+              <fieldset disabled={readOnly} className="contents">
+                <PlanStartDatePicker
+                  planId={dataQuery.data?.plan?.id ?? null}
+                  initialStartDate={(dataQuery.data?.plan as { start_date?: string | null } | null)?.start_date ?? null}
+                  fallbackDate={dataQuery.data?.plan?.created_at ?? null}
+                  invalidateQueryKey={["planilha-10km", studentId] as const}
+                  onChange={setPdfStartDate}
+                />
+              </fieldset>
               <Button onClick={handleExportPdf} disabled={exporting} size="sm">
                 <Download /> {exporting ? "Gerando…" : "Exportar PDF"}
               </Button>
@@ -522,7 +533,7 @@ function Planilha10kmPage() {
 
       {applied && (
         <div className="flex justify-end">
-          <Button variant="outline" onClick={() => persistConfig()} disabled={saving}>
+          <Button variant="outline" onClick={() => persistConfig()} disabled={saving || readOnly}>
             <Save /> {saving ? "Salvando…" : "Salvar configuração"}
           </Button>
         </div>

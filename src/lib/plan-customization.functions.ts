@@ -2,7 +2,11 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { assertCanManageStudentTraining, assertCanCustomizeStudentTraining } from "@/lib/company-permissions.server";
+import {
+  assertCanManageStudentTraining,
+  assertCanCustomizeStudentTraining,
+  assertCanEditStudentPlan,
+} from "@/lib/company-permissions.server";
 
 const ZoneEnum = z.enum(["Z1", "Z2", "Z3", "Z4", "Z5"]);
 const DayEnum = z.enum(["SEG", "TER", "QUA", "QUI", "SEX", "SAB", "DOM"]);
@@ -65,7 +69,8 @@ async function fetchPlanForCoach(planId: string, userId: string) {
     .maybeSingle();
   if (error) throw new Response(error.message, { status: 500 });
   if (!plan) throw new Response("Plano não encontrado", { status: 404 });
-  await assertCanManageStudentTraining(plan.student_id, userId, true);
+  // Também barra o atleta com treinador num plano antigo sem coach_id.
+  await assertCanEditStudentPlan(plan.student_id, userId);
 
   if (plan.coach_id !== null) {
     // Plano prescrito por um treinador: exige a checagem estrita (sem

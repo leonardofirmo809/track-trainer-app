@@ -33,7 +33,7 @@ function AdminOverview() {
         const [coaches, invites, students, tests, audit] = await Promise.all([
           supabase.from("user_roles").select("*", { count: "exact", head: true }).eq("role", "coach"),
           supabase.from("coach_invites").select("*", { count: "exact", head: true }).eq("status", "pending"),
-          supabase.from("students").select("*", { count: "exact", head: true }),
+          supabase.from("students").select("id", { count: "exact", head: true }),
           supabase.from("tests").select("*", { count: "exact", head: true }),
           supabase.from("admin_audit_log").select("id, event_type, target_email, created_at").order("created_at", { ascending: false }).limit(5),
         ]);

@@ -78,7 +78,7 @@ function record(name, pass, detail) {
 let dbContainer;
 function rawSql(sql) {
   if (!dbContainer) {
-    const out = execFileSync("docker", ["ps", "--filter", "name=supabase_db_", "--format", "{{.Names}}"], { encoding: "utf8" });
+    const out = execFileSync("docker", ["ps", "--filter", "name=^supabase_db_eyivvedcwecrgpuijoyy$", "--format", "{{.Names}}"], { encoding: "utf8" });
     dbContainer = out.trim().split("\n")[0];
     if (!dbContainer) throw new Error("Could not find local supabase_db_* container — is `supabase start` running?");
   }

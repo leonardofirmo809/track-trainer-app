@@ -3,6 +3,8 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { Json } from "@/integrations/supabase/types";
+import { canEditStudentPlan } from "@/lib/company-permissions.server";
+import { ATHLETE_PLAN_LOCKED_MESSAGE } from "@/lib/athlete-plan-lock";
 
 const zoneSchema = z.object({
   id: z.enum(["Z1", "Z2", "Z3", "Z4", "Z5"]),
@@ -89,8 +91,11 @@ export const archiveRunnerActivePlans = createServerFn({ method: "POST" })
   .handler(async ({ context }) => {
     const { userId } = context;
     const { data: student } = await supabaseAdmin
-      .from("students").select("id").eq("user_id", userId).maybeSingle();
+      .from("students").select("id, user_id, coach_id").eq("user_id", userId).maybeSingle();
     if (!student) return { archived: 0 };
+    if (!(await canEditStudentPlan(student, userId))) {
+      throw new Response(ATHLETE_PLAN_LOCKED_MESSAGE, { status: 403 });
+    }
     const { data, error } = await supabaseAdmin
       .from("training_plans")
       .update({ status: "arquivada", updated_at: new Date().toISOString() })
@@ -119,7 +124,11 @@ export const completeRunnerOnboarding = createServerFn({ method: "POST" })
 
     // Find existing student for this runner
     const { data: existing } = await supabaseAdmin
-      .from("students").select("id").eq("user_id", userId).maybeSingle();
+      .from("students").select("id, user_id, coach_id").eq("user_id", userId).maybeSingle();
+    // Refazer o onboarding sobrescreveria nível, objetivo e zonas do treinador.
+    if (existing && !(await canEditStudentPlan(existing, userId))) {
+      throw new Response(ATHLETE_PLAN_LOCKED_MESSAGE, { status: 403 });
+    }
 
     let studentId: string;
     if (existing) {

@@ -42,3 +42,7 @@ supabase/.branches/
 *.njsproj
 *.sln
 *.sw?
+
+# Backups cifrados nunca vão para o Git
+*.gpg
+*.gpg.sha256

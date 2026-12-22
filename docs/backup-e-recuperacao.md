@@ -10,8 +10,9 @@ cd "$HOME\track-trainer-app"
 node scripts/backup/backup-db.mjs copiar
 ```
 
-1. Digite uma senha nova, com 16 caracteres ou mais. Guarde-a **antes** no gerenciador
-   de senhas: sem ela, ninguém recupera o backup.
+1. Guarde **antes** uma senha nova, de 16 caracteres ou mais, no gerenciador de senhas: sem
+   ela, ninguém recupera o backup. O script a pede duas vezes (criar e confirmar), e nada
+   aparece enquanto você digita. Para colar, use o botão direito do mouse.
 2. Espere a linha `OK  RESTAURAÇÃO COMPROVADA`. Se aparecer `FALHOU`, não conte com esse arquivo.
 3. Copie o `.gpg` e o `.sha256` para um segundo lugar (HD externo ou nuvem).
 

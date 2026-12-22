@@ -76,36 +76,72 @@ const encrypt = (data, pass) =>
   gpg(["--symmetric", "--cipher-algo", "AES256", "--s2k-digest-algo", "SHA512", "--s2k-count", "65011712", "--compress-algo", "none"], pass, data, "cifrar");
 const decrypt = (data, pass) => gpg(["--decrypt"], pass, data, "decifrar (senha errada ou arquivo alterado?)");
 
-function askHidden(label) {
+/**
+ * Leitura de senhas. O terminal entra em modo cru UMA vez e só sai depois da última
+ * pergunta: no Windows, alternar o modo entre perguntas injeta um Enter e move o cursor,
+ * o que podia apagar uma pergunta ou responder a seguinte.
+ */
+let terminal = null;
+function openTerminal() {
+  if (terminal) return terminal;
   if (!process.stdin.isTTY) throw new Falha("Rode num terminal comum: a senha é digitada por você.");
-  return new Promise((done, fail) => {
+  const t = { onChar: null, lastInput: 0, escape: 0 };
+  t.onData = (chunk) => {
+    t.lastInput = Date.now();
+    for (const c of chunk) {
+      // Descarta setas e as marcas de "texto colado" (ESC [ ... letra).
+      if (c === "\u001b") t.escape = 1;
+      else if (t.escape === 1) t.escape = c === "[" || c === "O" ? 2 : 0;
+      else if (t.escape === 2) t.escape = /[@-~]/.test(c) ? 0 : 2;
+      else t.onChar?.(c);
+    }
+  };
+  process.stdin.setEncoding("utf8").on("data", t.onData).setRawMode(true).resume();
+  return (terminal = t);
+}
+function closeTerminal() {
+  if (!terminal) return;
+  process.stdin.off("data", terminal.onData).pause().setRawMode(false);
+  terminal = null;
+}
+async function askHidden(label) {
+  const t = openTerminal();
+  // Joga fora sobras da resposta anterior (ex.: o segundo caractere de um Enter colado).
+  const start = Date.now();
+  do await new Promise((r) => setTimeout(r, 50));
+  while (Date.now() - Math.max(t.lastInput, start) < 200 && Date.now() - start < 2000);
+  for (;;) {
     process.stdout.write(label);
-    let value = "";
-    process.stdin.setRawMode(true).setEncoding("utf8").resume();
-    const end = () => {
-      process.stdin.setRawMode(false).pause().off("data", onData);
-      process.stdout.write("\n");
-    };
-    const onData = (chunk) => {
-      for (const c of chunk) {
-        if (c === "\u0003") return end(), fail(new Falha("Cancelado."));
-        if (c === "\r" || c === "\n") return end(), done(value);
-        value = c === "\u007f" || c === "\b" ? value.slice(0, -1) : value + c;
-      }
-    };
-    process.stdin.on("data", onData);
-  });
+    const value = await new Promise((done, fail) => {
+      const typed = [];
+      t.onChar = (c) => {
+        if (c === "\u0003") fail(new Falha("Cancelado."));
+        else if (c === "\r" || c === "\n") done(typed.join(""));
+        else if (c === "\u007f" || c === "\b") return void typed.pop();
+        else if (c >= " ") return void typed.push(c);
+        else return;
+        t.onChar = null;
+      };
+    }).finally(() => process.stdout.write("\n"));
+    if (value) return value;
+    console.log("   Nada foi recebido. Digite, ou cole com o botão direito do mouse, e aperte Enter.");
+  }
 }
 /** As variáveis BACKUP_ENSAIO_* só valem no ensaio local, com dados fictícios. */
 const ask = async (label, name) => (local && process.env[`BACKUP_ENSAIO_${name}`]) ?? askHidden(label);
 async function askPassphrase(isNew) {
-  const pass = await ask("Senha do backup (não aparece): ", "SENHA");
-  if (local && process.env.BACKUP_ENSAIO_SENHA) return pass;
-  if (!isNew) return pass;
-  if (pass.length < 16) throw new Falha("Use pelo menos 16 caracteres (ex.: 5 palavras sorteadas).");
-  if (!/^[\x20-\x7e]+$/.test(pass)) throw new Falha("Use só letras sem acento, números e símbolos comuns.");
-  if ((await askHidden("Repita a senha: ")) !== pass) throw new Falha("As senhas não são iguais.");
-  return pass;
+  if (!isNew || (local && process.env.BACKUP_ENSAIO_SENHA)) return ask("Senha de criptografia do backup: ", "SENHA");
+  console.log("\nNada aparece enquanto você digita. Use 16 caracteres ou mais, sem acentos.");
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    const pass = await askHidden("1. Crie sua senha de criptografia: ");
+    if (pass.length < 16) console.log("   Senha curta demais: use pelo menos 16 caracteres.\n");
+    else if (!/^[\x20-\x7e]+$/.test(pass)) console.log("   Use só letras sem acento, números e símbolos comuns.\n");
+    else if ((await askHidden("2. Confirme sua senha: ")) === pass) {
+      console.log("   Senhas iguais.\n");
+      return pass;
+    } else console.log("   As senhas não são iguais. Vamos de novo.\n");
+  }
+  throw new Falha("Três tentativas sem sucesso. Nada foi copiado.");
 }
 
 // ── tar mínimo (formato ustar), para o backup abrir com ferramentas comuns ──
@@ -265,6 +301,7 @@ function compare(manifest, restored) {
 }
 
 async function open(path, pass) {
+  closeTerminal();
   const raw = readFileSync(path);
   const expected = existsSync(path + ".sha256") ? readFileSync(path + ".sha256", "utf8").slice(0, 64) : null;
   if (expected && sha256(raw) !== expected) throw new Falha("O arquivo foi alterado: hash diferente do registrado.");
@@ -327,6 +364,7 @@ async function backup() {
   await run("docker", ["info", "--format", "ok"], { label: "Docker (abra o Docker Desktop)" });
   console.log(`Origem: ${local ? "Supabase LOCAL (ensaio)" : `PRODUÇÃO (${projectId}), somente leitura`}\nDestino: ${dir}`);
   const pass = await askPassphrase(true);
+  closeTerminal();
 
   console.log("... copiando");
   const antes = await fingerprintSource();
@@ -379,4 +417,6 @@ try {
   console.error("\nFALHOU: " + (e instanceof Falha ? e.message : `erro interno (${e?.name}).`));
   if (local && !(e instanceof Falha)) console.error(e);
   process.exitCode = 1;
+} finally {
+  closeTerminal();
 }

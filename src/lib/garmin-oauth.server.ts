@@ -12,24 +12,30 @@ import {
   hashGarminToken,
   loadGarminKeyring,
   randomGarminToken,
-  type GarminKeyring,
 } from "./garmin-crypto.server.ts";
+import {
+  getGarminPermissions,
+  getGarminUserId,
+  requestGarminTokens,
+  type GarminConfig,
+  type GarminFetch,
+  type GarminTokens,
+} from "./garmin-api.server.ts";
+import type { GarminAuditEvent } from "./garmin-session.server.ts";
 import { GARMIN_REDIRECT_URI } from "./garmin-feature.ts";
 
 const AUTHORIZE_URL = "https://connect.garmin.com/oauth2Confirm";
-const TOKEN_URL = "https://connectapi.garmin.com/di-oauth2-service/oauth/token";
-const USER_URL = "https://apis.garmin.com/wellness-api/rest/user";
-const TIMEOUT_MS = 10_000;
 
-export type GarminConfig = { clientId: string; clientSecret: string; ring: GarminKeyring };
-
-export type GarminNewConnection = {
-  userId: string;
-  garminUserId: string;
+export type GarminSealedTokens = {
   accessTokenEnc: string;
   refreshTokenEnc: string;
   accessExpiresAt: string;
   refreshExpiresAt: string | null;
+};
+
+export type GarminNewConnection = GarminSealedTokens & {
+  userId: string;
+  garminUserId: string;
   permissions: string[];
 };
 
@@ -46,12 +52,13 @@ export type GarminStore = {
     browserHash: string,
   ): Promise<{ userId: string; codeVerifierEnc: string } | null>;
   saveConnection(row: GarminNewConnection): Promise<"saved" | "in_use">;
+  audit(event: GarminAuditEvent): Promise<void>;
 };
 
 export type GarminDeps = {
   config: GarminConfig;
   store: GarminStore;
-  fetch: (url: string, init: RequestInit) => Promise<Response>;
+  fetch: GarminFetch;
 };
 
 export type GarminOutcome = "conectado" | "recusado" | "expirado" | "em-uso" | "erro";
@@ -67,7 +74,7 @@ export async function loadGarminConfig(
 }
 
 export async function startGarminOAuth(
-  { config, store }: Pick<GarminDeps, "config" | "store">,
+  { config, store }: { config: GarminConfig; store: Pick<GarminStore, "saveState"> },
   userId: string,
 ): Promise<{ url: string; browserToken: string }> {
   const state = randomGarminToken();
@@ -111,83 +118,48 @@ export async function finishGarminOAuth(
   const code = input.params.get("code");
   if (!code) return "recusado";
 
-  const requestedAt = Date.now();
-  const tokens = await readJson(
-    fetch(TOKEN_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        grant_type: "authorization_code",
-        client_id: config.clientId,
-        client_secret: config.clientSecret,
-        code,
-        code_verifier: await decryptGarminSecret(config.ring, saved.codeVerifierEnc, {
-          userId,
-          field: "code_verifier",
-        }),
-        redirect_uri: GARMIN_REDIRECT_URI,
-      }).toString(),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+  const tokens = await requestGarminTokens(fetch, config, {
+    grant_type: "authorization_code",
+    code,
+    code_verifier: await decryptGarminSecret(config.ring, saved.codeVerifierEnc, {
+      userId,
+      field: "code_verifier",
     }),
-    "token",
-  );
-  const { access_token: access, refresh_token: refresh } = tokens;
-  const accessExpiresAt = expiry(requestedAt, tokens.expires_in);
-  if (!isText(access) || !isText(refresh) || !accessExpiresAt)
-    throw new Error("Garmin: resposta inesperada em token.");
-
-  const get = (path: string) =>
-    readJson(
-      fetch(`${USER_URL}/${path}`, {
-        method: "GET",
-        headers: { Authorization: `Bearer ${access}` },
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      }),
-      path,
-    );
-  const [user, permissions] = await Promise.all([get("id"), get("permissions")]);
-  if (!isText(user.userId)) throw new Error("Garmin: resposta inesperada em id.");
-  if (!Array.isArray(permissions) || !permissions.every(isText))
-    throw new Error("Garmin: resposta inesperada em permissions.");
+    redirect_uri: GARMIN_REDIRECT_URI,
+  });
+  const [garminUserId, permissions] = await Promise.all([
+    getGarminUserId(fetch, tokens.access),
+    getGarminPermissions(fetch, tokens.access),
+  ]);
 
   // "in_use": a conta Garmin já é de outro atleta. Não cancelar o registro na
   // Garmin aqui, pois isso derrubaria a conexão desse outro atleta.
   const result = await store.saveConnection({
     userId,
-    garminUserId: user.userId,
-    accessTokenEnc: await encryptGarminSecret(config.ring, access, {
-      userId,
-      field: "access_token",
-    }),
-    refreshTokenEnc: await encryptGarminSecret(config.ring, refresh, {
-      userId,
-      field: "refresh_token",
-    }),
-    accessExpiresAt,
-    refreshExpiresAt: expiry(requestedAt, tokens.refresh_token_expires_in),
+    garminUserId,
+    ...(await sealGarminTokens(config, userId, tokens)),
     permissions,
+  });
+  await store.audit({
+    userId,
+    event: result === "saved" ? "connected" : "account_in_use",
+    source: "athlete",
   });
   return result === "saved" ? "conectado" : "em-uso";
 }
 
-function isText(value: unknown): value is string {
-  return typeof value === "string" && value !== "";
-}
-
-function expiry(from: number, seconds: unknown): string | null {
-  return typeof seconds === "number" && seconds > 0
-    ? new Date(from + seconds * 1000).toISOString()
-    : null;
-}
-
-// Os erros citam só a etapa e o status: o corpo pode conter tokens.
-async function readJson(
-  pending: Promise<Response>,
-  step: string,
-): Promise<Record<string, unknown>> {
-  const res = await pending;
-  if (!res.ok) throw new Error(`Garmin: ${step} respondeu ${res.status}.`);
-  const body: unknown = await res.json().catch(() => null);
-  if (!body || typeof body !== "object") throw new Error(`Garmin: resposta inesperada em ${step}.`);
-  return body as Record<string, unknown>;
+/** Forma em que os tokens vão para o banco, na conexão e em cada renovação. */
+export async function sealGarminTokens(
+  config: GarminConfig,
+  userId: string,
+  tokens: GarminTokens,
+): Promise<GarminSealedTokens> {
+  const seal = (value: string, field: "access_token" | "refresh_token") =>
+    encryptGarminSecret(config.ring, value, { userId, field });
+  return {
+    accessTokenEnc: await seal(tokens.access, "access_token"),
+    refreshTokenEnc: await seal(tokens.refresh, "refresh_token"),
+    accessExpiresAt: tokens.accessExpiresAt,
+    refreshExpiresAt: tokens.refreshExpiresAt,
+  };
 }

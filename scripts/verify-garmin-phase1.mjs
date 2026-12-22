@@ -1,8 +1,8 @@
 /**
- * Verifica a migration da Fase 1 do Garmin no Supabase LOCAL.
+ * Verifica as migrations do Garmin (base e ciclo de vida) no Supabase LOCAL.
  *
- * Aplica a migration (se ainda não estiver aplicada) e roda
- * supabase/tests/garmin_phase1.sql numa única transação que sempre termina em
+ * Aplica as migrations (se ainda não estiverem aplicadas) e roda
+ * supabase/tests/garmin_{phase1,lifecycle}.sql numa única transação que sempre termina em
  * ROLLBACK: não deixa tabelas nem dados. Fala só com o container Docker local
  * — não lê URL, chave ou .env, então não tem como alcançar a produção.
  *
@@ -34,18 +34,27 @@ function psql(input) {
   return run;
 }
 
-const probe = psql("SELECT to_regclass('public.garmin_connections') IS NOT NULL;");
+const migrations = [
+  ["garmin_connections", "20261222120000_garmin_phase1_foundation.sql"],
+  ["garmin_audit_events", "20261222150000_garmin_lifecycle.sql"],
+];
+const probe = psql(
+  migrations.map(([t]) => `SELECT to_regclass('public.${t}') IS NOT NULL;`).join("\n"),
+);
 if (probe.status !== 0) {
   console.error("Supabase local indisponível. Rode `npx supabase start`.\n" + probe.stderr);
   process.exit(1);
 }
-const applied = probe.stdout.trim() === "t";
+const applied = probe.stdout.trim().split(/\s+/);
 
 const run = psql(
   [
     "BEGIN; SET LOCAL lock_timeout = '5s'; SET LOCAL client_min_messages = notice;",
-    applied ? "" : read("supabase/migrations/20261222120000_garmin_phase1_foundation.sql"),
-    read("supabase/tests/garmin_phase1.sql"),
+    ...migrations.map(([, file], i) =>
+      applied[i] === "t" ? "" : read(`supabase/migrations/${file}`),
+    ),
+    read("supabase/tests/garmin_phase1.sql").replace(/^SELECT pg_temp\.ok\(true, 'FIM'\);$/m, ""),
+    read("supabase/tests/garmin_lifecycle.sql"),
     "ROLLBACK;",
   ].join("\n"),
 );

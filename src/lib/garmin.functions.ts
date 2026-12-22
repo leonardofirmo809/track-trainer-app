@@ -15,7 +15,13 @@ import {
   isGarminEnabledFor,
 } from "@/lib/garmin-feature";
 import { loadGarminConfig, startGarminOAuth } from "@/lib/garmin-oauth.server";
-import { createGarminStore, replaceGarminConsents } from "@/lib/garmin-store.server";
+import { garminDeps } from "@/lib/garmin-deps.server";
+import { disconnectGarmin } from "@/lib/garmin-session.server";
+import {
+  createGarminStore,
+  replaceGarminConsents,
+  revokeGarminConsent,
+} from "@/lib/garmin-store.server";
 
 // As tabelas garmin_* ainda não estão nos tipos gerados do Supabase.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -41,31 +47,44 @@ export const getGarminStatus = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
     const { userId } = context;
-    // Antes de qualquer consulta: a migration pode ainda não estar aplicada.
-    if (!isGarminEnabledFor(userId, process.env.GARMIN_TEST_USER_IDS))
-      return { available: false as const };
+    const enabled = isGarminEnabledFor(userId, process.env.GARMIN_TEST_USER_IDS);
+    // Desligada e sem credenciais: nem consulta, a migration pode não existir.
+    if (!enabled && !process.env.GARMIN_CLIENT_ID) return { available: false as const };
     const student = await getOwnStudent(userId);
     if (!student) return { available: false as const };
 
     const [connection, consents] = await Promise.all([
       db
         .from("garmin_connections")
-        .select("status, permissions, connected_at")
+        .select("status, permissions, connected_at, disconnect_requested_at, disconnect_reason")
         .eq("user_id", userId)
         .maybeSingle(),
       db.from("garmin_consents").select("purpose, revoked_at").eq("user_id", userId),
     ]);
+    // Quem já está conectado continua vendo o cartão, para poder sair.
+    const live = connection.data && connection.data.status !== "disconnected";
+    if (!enabled && !live) return { available: false as const };
     if (connection.error || consents.error)
       throw new Response("Erro ao verificar a conexão com a Garmin.", { status: 500 });
 
     const signer = garminConsentSigner(student.birth_date, todayInBrazil());
     const row = connection.data;
-    if (!row || row.status === "disconnected")
-      return { available: true as const, connected: false as const, signer };
+    if (!live)
+      return {
+        available: true as const,
+        connected: false as const,
+        signer,
+        // Encerrada sem o atleta pedir por aqui: a tela explica o que houve.
+        endedByGarmin: !!row && row.disconnect_reason !== "athlete",
+      };
     return {
       available: true as const,
       connected: true as const,
       connectedAt: row.connected_at as string,
+      state: (row.disconnect_requested_at ? "leaving" : row.status) as
+        | "connected"
+        | "suspended"
+        | "leaving",
       activePurposes: allowedGarminPurposes({
         connectionStatus: row.status,
         permissions: row.permissions,
@@ -136,10 +155,10 @@ export const startGarminConnection = createServerFn({ method: "POST" })
         purposes: [...new Set(data.purposes)],
         guardianName,
       });
-      const { url, browserToken } = await startGarminOAuth(
-        { config, store: createGarminStore(db) },
-        userId,
-      );
+      const store = createGarminStore(db);
+      for (const purpose of new Set(data.purposes))
+        await store.audit({ userId, event: "consent_granted", source: "athlete", purpose });
+      const { url, browserToken } = await startGarminOAuth({ config, store }, userId);
       setCookie(GARMIN_BROWSER_COOKIE, browserToken, {
         httpOnly: true,
         secure: true,
@@ -151,5 +170,50 @@ export const startGarminConnection = createServerFn({ method: "POST" })
     } catch (e) {
       console.error("[Garmin] início:", e instanceof Error ? e.message : "erro desconhecido");
       throw new Response("Não foi possível iniciar a conexão com a Garmin.", { status: 503 });
+    }
+  });
+
+// ── disconnectGarminAccount ───────────────────────────────────────────────────
+// Sem checar a chave geral: sair precisa funcionar sempre.
+
+export const disconnectGarminAccount = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    try {
+      return { result: await disconnectGarmin(await garminDeps(), context.userId) };
+    } catch (e) {
+      console.error("[Garmin] desconexão:", e instanceof Error ? e.message : "erro desconhecido");
+      throw new Response("Não foi possível desconectar a Garmin. Tente novamente.", {
+        status: 503,
+      });
+    }
+  });
+
+// ── revokeGarminPurpose ───────────────────────────────────────────────────────
+// Retira uma finalidade. Sem nenhuma restante, não há por que manter os tokens:
+// desconecta também na Garmin.
+
+export const revokeGarminPurpose = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z.object({ purpose: z.enum(GARMIN_OFFERED_PURPOSES) }).parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { userId } = context;
+    try {
+      const left = await revokeGarminConsent(db, userId, data.purpose);
+      const deps = await garminDeps();
+      await deps.store.audit({
+        userId,
+        event: "consent_revoked",
+        source: "athlete",
+        purpose: data.purpose,
+      });
+      return { result: left > 0 ? ("revoked" as const) : await disconnectGarmin(deps, userId) };
+    } catch (e) {
+      console.error("[Garmin] revogação:", e instanceof Error ? e.message : "erro desconhecido");
+      throw new Response("Não foi possível revogar a autorização. Tente novamente.", {
+        status: 503,
+      });
     }
   });

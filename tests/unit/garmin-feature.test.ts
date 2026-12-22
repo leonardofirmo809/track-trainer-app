@@ -50,7 +50,7 @@ test("callback checks the switch before touching request, secrets or database", 
   const handler = src.slice(src.indexOf("GET:"));
   const gate = handler.indexOf("if (!isGarminCallbackOpen(testUsers))");
   assert.ok(gate > 0);
-  for (const use of ["request.url", "getCookie(", "loadGarminConfig(", "supabaseAdmin"])
+  for (const use of ["request.url", "getCookie(", "garminDeps("])
     assert.ok(handler.indexOf(use) > gate, `"${use}" must come after the switch`);
 });
 

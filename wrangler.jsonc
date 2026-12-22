@@ -13,6 +13,12 @@
 			"custom_domain": true
 		}
 	],
+	// Manutenção da integração Garmin (src/server.ts, scheduled): a cada hora.
+	"triggers": {
+		"crons": [
+			"17 * * * *"
+		]
+	},
 	"r2_buckets": [
 		{
 			"bucket_name": "corrida8020-assets",

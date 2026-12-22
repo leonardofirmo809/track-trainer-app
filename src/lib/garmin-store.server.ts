@@ -1,7 +1,8 @@
 // Acesso às tabelas garmin_* com service_role. Recebe o cliente por parâmetro
 // para ser verificado contra o Supabase local (scripts/verify-garmin-oauth.mjs).
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { GarminStore } from "./garmin-oauth.server.ts";
+import type { GarminSealedTokens, GarminStore } from "./garmin-oauth.server.ts";
+import type { GarminLiveConnection, GarminSessionStore } from "./garmin-session.server.ts";
 import { GARMIN_CONSENT_VERSION, type GarminPurpose } from "./garmin-consent.ts";
 
 // As tabelas garmin_* ainda não estão nos tipos gerados do Supabase.
@@ -13,7 +14,31 @@ function check(step: string, error: { code?: string } | null) {
   if (error) throw new Error(`Garmin: banco falhou em ${step} (${error.code ?? "sem código"}).`);
 }
 
-export function createGarminStore(db: Db): GarminStore {
+const LIVE_COLUMNS =
+  "user_id, status, access_token_enc, refresh_token_enc, access_expires_at, refresh_expires_at, permissions, disconnect_requested_at";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const toLive = (r: any): GarminLiveConnection => ({
+  userId: r.user_id,
+  status: r.status,
+  accessTokenEnc: r.access_token_enc,
+  refreshTokenEnc: r.refresh_token_enc,
+  accessExpiresAt: r.access_expires_at,
+  refreshExpiresAt: r.refresh_expires_at,
+  permissions: r.permissions,
+  disconnectRequested: r.disconnect_requested_at !== null,
+});
+
+const tokenColumns = (t: GarminSealedTokens) => ({
+  access_token_enc: t.accessTokenEnc,
+  refresh_token_enc: t.refreshTokenEnc,
+  access_expires_at: t.accessExpiresAt,
+  refresh_expires_at: t.refreshExpiresAt,
+  refresh_lock_until: null,
+});
+
+export function createGarminStore(db: Db): GarminStore & GarminSessionStore {
+  const connections = () => db.from("garmin_connections");
   return {
     async saveState(row) {
       // Limpeza oportunista dos vencidos; falhar aqui não impede a conexão.
@@ -46,14 +71,12 @@ export function createGarminStore(db: Db): GarminStore {
           user_id: row.userId,
           garmin_user_id: row.garminUserId,
           status: "connected",
-          access_token_enc: row.accessTokenEnc,
-          refresh_token_enc: row.refreshTokenEnc,
-          access_expires_at: row.accessExpiresAt,
-          refresh_expires_at: row.refreshExpiresAt,
+          ...tokenColumns(row),
           permissions: row.permissions,
-          refresh_lock_until: null,
           connected_at: new Date().toISOString(),
           disconnected_at: null,
+          disconnect_requested_at: null,
+          disconnect_reason: null,
         },
         { onConflict: "user_id" },
       );
@@ -61,7 +84,143 @@ export function createGarminStore(db: Db): GarminStore {
       check("saveConnection", error);
       return "saved";
     },
+
+    async getLive(userId) {
+      const { data, error } = await connections()
+        .select(LIVE_COLUMNS)
+        .eq("user_id", userId)
+        .neq("status", "disconnected")
+        .maybeSingle();
+      check("getLive", error);
+      return data ? toLive(data) : null;
+    },
+
+    async findUserByGarminId(garminUserId) {
+      const { data, error } = await connections()
+        .select("user_id")
+        .eq("garmin_user_id", garminUserId)
+        .neq("status", "disconnected")
+        .maybeSingle();
+      check("findUserByGarminId", error);
+      return data?.user_id ?? null;
+    },
+
+    async lockRefresh(userId, refreshTokenEnc, until) {
+      const now = new Date().toISOString();
+      const { data, error } = await connections()
+        .update({ refresh_lock_until: until })
+        .eq("user_id", userId)
+        .eq("refresh_token_enc", refreshTokenEnc)
+        .or(`refresh_lock_until.is.null,refresh_lock_until.lt.${now}`)
+        .select("user_id");
+      check("lockRefresh", error);
+      return data?.length === 1;
+    },
+
+    async unlockRefresh(userId, refreshTokenEnc) {
+      const { error } = await connections()
+        .update({ refresh_lock_until: null })
+        .eq("user_id", userId)
+        .eq("refresh_token_enc", refreshTokenEnc);
+      check("unlockRefresh", error);
+    },
+
+    async saveRefreshed(userId, previousRefreshEnc, tokens) {
+      const { data, error } = await connections()
+        .update(tokenColumns(tokens))
+        .eq("user_id", userId)
+        .eq("refresh_token_enc", previousRefreshEnc)
+        .select("user_id");
+      check("saveRefreshed", error);
+      return data?.length === 1;
+    },
+
+    async savePermissions(userId, permissions) {
+      const { error } = await connections()
+        .update({ permissions, status: "connected" })
+        .eq("user_id", userId)
+        .neq("status", "disconnected")
+        .is("disconnect_requested_at", null);
+      check("savePermissions", error);
+    },
+
+    async suspend(userId) {
+      const { error } = await connections()
+        .update({ status: "suspended" })
+        .eq("user_id", userId)
+        .neq("status", "disconnected");
+      check("suspend", error);
+    },
+
+    async requestDisconnect(userId) {
+      const { data, error } = await db.rpc("garmin_request_disconnect", { _user: userId });
+      check("requestDisconnect", error);
+      return data === true;
+    },
+
+    async finishDisconnect(userId, reason, expectedRefreshEnc) {
+      const { data, error } = await db.rpc("garmin_finish_disconnect", {
+        _user: userId,
+        _reason: reason,
+        _expected_refresh: expectedRefreshEnc,
+      });
+      check("finishDisconnect", error);
+      return data === true;
+    },
+
+    async hasConsent(userId, purpose) {
+      const { data, error } = await db
+        .from("garmin_consents")
+        .select("id")
+        .eq("user_id", userId)
+        .eq("purpose", purpose)
+        .is("revoked_at", null);
+      check("hasConsent", error);
+      return data?.length === 1;
+    },
+
+    async listForMaintenance(renewBefore, limit) {
+      const { data, error } = await connections()
+        .select(LIVE_COLUMNS)
+        .neq("status", "disconnected")
+        .or(`status.eq.suspended,refresh_expires_at.lt.${renewBefore}`)
+        .order("updated_at", { ascending: true })
+        .limit(limit);
+      check("listForMaintenance", error);
+      return (data ?? []).map(toLive);
+    },
+
+    // Falhar aqui não pode impedir uma revogação: avisa no log e segue.
+    async audit(e) {
+      const { error } = await db.from("garmin_audit_events").insert({
+        user_id: e.userId,
+        event: e.event,
+        source: e.source,
+        purpose: e.purpose ?? null,
+        reason: e.reason ?? null,
+        http_status: e.httpStatus ?? null,
+      });
+      if (error) console.error(`[Garmin] auditoria de ${e.event} falhou (${error.code}).`);
+    },
   };
+}
+
+/** Revoga uma finalidade e devolve quantas continuam ativas. */
+export async function revokeGarminConsent(db: Db, userId: string, purpose: GarminPurpose) {
+  const { error } = await db
+    .from("garmin_consents")
+    .update({ revoked_at: new Date().toISOString() })
+    .eq("user_id", userId)
+    .eq("purpose", purpose)
+    .is("revoked_at", null);
+  check("revokeConsent", error);
+  const left = await db
+    .from("garmin_consents")
+    .select("id")
+    .eq("user_id", userId)
+    .is("revoked_at", null);
+  check("contar consentimentos", left.error);
+  return left.data?.length ?? 0;
 }
 
 /** Cada aceite vira um registro novo; o anterior é revogado, nunca apagado. */

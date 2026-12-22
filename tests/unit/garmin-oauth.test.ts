@@ -10,9 +10,8 @@ import {
   loadGarminConfig,
   startGarminOAuth,
   type GarminDeps,
-  type GarminNewConnection,
-  type GarminStore,
 } from "../../src/lib/garmin-oauth.server.ts";
+import { createGarminMemoryStore } from "../support/garmin-memory-store.ts";
 import { createGarminMock } from "../support/garmin-mock.ts";
 
 const env = {
@@ -23,36 +22,13 @@ const env = {
 const ATHLETE = { userId: "garmin-1", permissions: ["ACTIVITY_EXPORT"] };
 const everyone = () => true;
 
-function memoryStore() {
-  const states = new Map<string, Parameters<GarminStore["saveState"]>[0]>();
-  const connections = new Map<string, GarminNewConnection>();
-  const store: GarminStore = {
-    async saveState(row) {
-      states.set(row.stateHash, row);
-    },
-    async consumeState(stateHash, browserHash) {
-      const row = states.get(stateHash);
-      if (!row || row.browserHash !== browserHash) return null;
-      states.delete(stateHash);
-      return row;
-    },
-    async saveConnection(row) {
-      for (const c of connections.values())
-        if (c.garminUserId === row.garminUserId && c.userId !== row.userId) return "in_use";
-      connections.set(row.userId, row);
-      return "saved";
-    },
-  };
-  return { store, states, connections };
-}
-
 async function setup(fetchOverride?: GarminDeps["fetch"]) {
   const garmin = createGarminMock({
     clientId: env.GARMIN_CLIENT_ID,
     clientSecret: env.GARMIN_CLIENT_SECRET,
     redirectUri: GARMIN_REDIRECT_URI,
   });
-  const memory = memoryStore();
+  const memory = createGarminMemoryStore();
   const deps = {
     config: await loadGarminConfig(env),
     store: memory.store,
@@ -146,13 +122,15 @@ test("Garmin failures save nothing and never leak the response body", async () =
   const ok = { ...body, refresh_token: "r", expires_in: 60 };
   const cases: Array<[string, GarminDeps["fetch"]]> = [
     ["token respondeu 401", async () => Response.json(body, { status: 401 })],
-    ["inesperada em token", async () => Response.json(body)],
-    ["inesperada em token", async () => new Response("<html>TOKEN-VAZADO")],
-    ["inesperada em id", async (u) => Response.json(u.endsWith("/token") ? ok : [])],
+    ["sem resposta válida em token", async () => Response.json(body)],
+    ["sem resposta válida em token", async () => new Response("<html>TOKEN-VAZADO")],
+    ["sem resposta válida em id", async (u) => Response.json(u.endsWith("/token") ? ok : [])],
     [
-      "inesperada em permissions",
+      "sem resposta válida em permissions",
       async (u) =>
-        Response.json(u.endsWith("/token") ? ok : u.endsWith("/id") ? { userId: "g" } : {}),
+        Response.json(
+          u.endsWith("/token") ? ok : u.endsWith("/id") ? { userId: "g" } : { error: 1 },
+        ),
     ],
   ];
   for (const [message, fetch] of cases) {

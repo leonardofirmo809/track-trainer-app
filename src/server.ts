@@ -94,4 +94,9 @@ export default {
       return withNoStore(brandedErrorResponse());
     }
   },
+  // Cron de wrangler.jsonc: revogações pendentes e renovação de tokens Garmin.
+  async scheduled() {
+    const { runScheduledGarminMaintenance } = await import("./lib/garmin-deps.server");
+    await runScheduledGarminMaintenance();
+  },
 };

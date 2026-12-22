@@ -1,12 +1,13 @@
 /**
  * Verifica a gravação da conexão Garmin no Supabase LOCAL, com a Garmin
  * simulada: state de uso único sob concorrência, vencimento, tokens cifrados,
- * conta já em uso, reconexão e histórico de consentimentos.
+ * conta já em uso, reconexão, histórico de consentimentos, renovação simultânea,
+ * webhooks, desconexão e isolamento entre atletas.
  *
  * Lê SUPABASE_URL e a chave de .dev.vars e recusa qualquer host não local.
  * Cria dois usuários descartáveis e apaga só eles no fim.
  *
- * Requer a migration garmin_phase1 no banco local (npx supabase migration up).
+ * Requer as migrations garmin_* no banco local (npx supabase migration up).
  * Run: node scripts/verify-garmin-oauth.mjs
  */
 import { readFileSync } from "node:fs";
@@ -17,7 +18,18 @@ import {
   loadGarminConfig,
   startGarminOAuth,
 } from "../src/lib/garmin-oauth.server.ts";
-import { createGarminStore, replaceGarminConsents } from "../src/lib/garmin-store.server.ts";
+import {
+  createGarminStore,
+  replaceGarminConsents,
+  revokeGarminConsent,
+} from "../src/lib/garmin-store.server.ts";
+import { getGarminPermissions } from "../src/lib/garmin-api.server.ts";
+import {
+  disconnectGarmin,
+  runGarminMaintenance,
+  withGarminSync,
+} from "../src/lib/garmin-session.server.ts";
+import { handleGarminWebhook } from "../src/lib/garmin-webhook.server.ts";
 import { GARMIN_REDIRECT_URI } from "../src/lib/garmin-feature.ts";
 import { createGarminMock } from "../tests/support/garmin-mock.ts";
 
@@ -44,10 +56,16 @@ const garmin = createGarminMock({
   clientSecret: env.GARMIN_CLIENT_SECRET,
   redirectUri: GARMIN_REDIRECT_URI,
 });
+let calls = [];
+let garminDown = false;
 const deps = {
   config: await loadGarminConfig(env),
   store: createGarminStore(db),
-  fetch: garmin.fetch,
+  fetch: async (url, init) => {
+    calls.push(`${init.method} ${url.split("/").pop()}`);
+    if (garminDown) return new Response(null, { status: 503 });
+    return garmin.fetch(url, init);
+  },
 };
 
 let failed = 0;
@@ -143,6 +161,78 @@ try {
       active[0].purpose === "activities" &&
       active[0].granted_by === "guardian",
     "só o último aceite fica ativo",
+  );
+
+  // ── Renovação, webhooks e desconexão ──────────────────────────────────────
+  const other = { userId: `garmin-${randomUUID()}`, permissions: ["ACTIVITY_EXPORT"] };
+  await finish(await begin(b, other));
+  await replaceGarminConsents(db, { userId: b, purposes: ["activities"], guardianName: null });
+  const sync = (id) =>
+    withGarminSync(deps, id, "activities", (t) => getGarminPermissions(deps.fetch, t));
+  const outcome = (p) => p.then(() => "ok").catch((e) => e.constructor.name);
+  const patch = (id, values) =>
+    must(db.from("garmin_connections").update(values).eq("user_id", id).select("user_id"));
+
+  const old = await connection(a);
+  await patch(a, { access_expires_at: new Date(Date.now() + 60_000).toISOString() });
+  calls = [];
+  const uses = await Promise.all(Array.from({ length: 8 }, () => outcome(sync(a))));
+  const renewed = await connection(a);
+  ok(
+    uses.every((u) => u === "ok") && calls.filter((c) => c === "POST token").length === 1,
+    "8 usos simultâneos: uma única renovação",
+  );
+  ok(
+    /^v1\./.test(renewed.refresh_token_enc) &&
+      renewed.refresh_token_enc !== old.refresh_token_enc &&
+      renewed.refresh_lock_until === null,
+    "tokens renovados cifrados e trava solta",
+  );
+
+  const webhook = (kind, id) =>
+    handleGarminWebhook(
+      kind,
+      new Request("https://exemplo.test/", {
+        method: "POST",
+        body: JSON.stringify([{ userId: id }]),
+      }),
+      async () => deps,
+    );
+  garminDown = true;
+  ok((await webhook("permissions", athlete.userId)).status === 503, "permissões sem resposta: 503");
+  ok((await outcome(sync(a))) === "GarminNotAllowedError", "conexão suspensa não sincroniza");
+  ok((await outcome(sync(b))) !== "GarminNotAllowedError", "outro atleta não foi suspenso");
+  garminDown = false;
+  ok((await webhook("permissions", athlete.userId)).status === 200, "permissões confirmadas");
+  ok((await outcome(sync(a))) === "ok", "sincronização volta após confirmar");
+
+  ok((await revokeGarminConsent(db, a, "activities")) === 0, "consentimento retirado");
+  calls = [];
+  ok(
+    (await outcome(sync(a))) === "GarminNotAllowedError" && calls.length === 0,
+    "sem consentimento, nada é pedido à Garmin",
+  );
+
+  garminDown = true;
+  ok((await disconnectGarmin(deps, a)) === "pending", "Garmin fora do ar: saída pendente");
+  garminDown = false;
+  await runGarminMaintenance(deps);
+  const gone = await connection(a);
+  ok(
+    gone.status === "disconnected" && gone.access_token_enc === null && !gone.refresh_token_enc,
+    "manutenção conclui a saída e apaga os tokens",
+  );
+  ok((await outcome(sync(b))) === "ok", "outro atleta continua sincronizando");
+  ok((await webhook("deregistrations", other.userId)).status === 200, "desregistro aceito");
+  ok((await connection(b)).disconnect_reason === "garmin", "desregistro encerra a conexão");
+
+  const audit = await must(db.from("garmin_audit_events").select("*").in("user_id", [a, b]));
+  const text = JSON.stringify(audit);
+  ok(
+    audit.some((e) => e.event === "refreshed") &&
+      !/v1\.|segredo|garmin-/.test(text) &&
+      !text.includes(renewed.refresh_token_enc),
+    "auditoria registrada sem credenciais",
   );
 } finally {
   for (const id of users) {

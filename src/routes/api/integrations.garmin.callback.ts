@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { getCookie } from "@tanstack/react-start/server";
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { garminDeps } from "@/lib/garmin-deps.server";
 import {
   GARMIN_BROWSER_COOKIE,
   garminOutcomeResponse,
@@ -8,8 +8,7 @@ import {
   isGarminCallbackOpen,
   isGarminEnabledFor,
 } from "@/lib/garmin-feature";
-import { finishGarminOAuth, loadGarminConfig } from "@/lib/garmin-oauth.server";
-import { createGarminStore } from "@/lib/garmin-store.server";
+import { finishGarminOAuth } from "@/lib/garmin-oauth.server";
 
 // Retorno do OAuth da Garmin (rota de servidor, sem página/JS no cliente).
 // code e state nunca são registrados em log nem repassados no redirecionamento.
@@ -21,11 +20,7 @@ export const Route = createFileRoute("/api/integrations/garmin/callback")({
         if (!isGarminCallbackOpen(testUsers)) return garminUnavailableResponse();
         try {
           const outcome = await finishGarminOAuth(
-            {
-              config: await loadGarminConfig(process.env),
-              store: createGarminStore(supabaseAdmin),
-              fetch: (url, init) => fetch(url, init),
-            },
+            await garminDeps(),
             {
               params: new URL(request.url).searchParams,
               browserToken: getCookie(GARMIN_BROWSER_COOKIE),

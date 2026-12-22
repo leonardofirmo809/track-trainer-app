@@ -1,13 +1,28 @@
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Watch } from "lucide-react";
 import { toast } from "sonner";
-import { getGarminStatus, startGarminConnection } from "@/lib/garmin.functions";
+import {
+  disconnectGarminAccount,
+  getGarminStatus,
+  revokeGarminPurpose,
+  startGarminConnection,
+} from "@/lib/garmin.functions";
 import {
   GARMIN_OFFERED_PURPOSES,
   garminConsentSigner,
   type GarminPurpose,
 } from "@/lib/garmin-consent";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -60,7 +75,7 @@ export function GarminCard({ outcome }: { outcome?: string }) {
         <div className="flex items-center gap-2">
           <Watch className="size-4 text-muted-foreground" />
           <CardTitle className="text-base">Garmin Connect</CardTitle>
-          {status.connected && (
+          {status.connected && status.state === "connected" && (
             <Badge variant="outline" className="text-xs border-emerald-500 text-emerald-600">
               <CheckCircle2 className="size-3 mr-1" />
               Conectado
@@ -79,8 +94,13 @@ export function GarminCard({ outcome }: { outcome?: string }) {
             {OUTCOME_TEXT[outcome]}
           </p>
         )}
+        {!status.connected && !outcome && status.endedByGarmin && (
+          <p role="alert" className="text-sm text-destructive">
+            A autorização foi encerrada na Garmin ou venceu. Conecte de novo para continuar.
+          </p>
+        )}
         {status.connected ? (
-          <PurposeSummary active={status.activePurposes} />
+          <ConnectedPanel state={status.state} active={status.activePurposes} />
         ) : (
           <Button onClick={() => setOpen(true)}>Conectar Garmin</Button>
         )}
@@ -92,18 +112,115 @@ export function GarminCard({ outcome }: { outcome?: string }) {
   );
 }
 
-function PurposeSummary({ active }: { active: GarminPurpose[] }) {
+const STATE_TEXT = {
+  connected: null,
+  suspended:
+    "Não conseguimos confirmar sua autorização com a Garmin. Nenhum dado é usado até a confirmação, que tentamos de novo automaticamente.",
+  leaving:
+    "Já paramos de usar seus dados. Falta a Garmin confirmar a saída; tentamos de novo automaticamente.",
+};
+
+function ConnectedPanel({
+  state,
+  active,
+}: {
+  state: keyof typeof STATE_TEXT;
+  active: GarminPurpose[];
+}) {
+  const qc = useQueryClient();
+  // "all" = desconectar; uma finalidade = retirar só ela.
+  const [confirming, setConfirming] = useState<Offered | "all" | null>(null);
+  const [working, setWorking] = useState(false);
+  const leavesAll = confirming === "all" || (active.length === 1 && active[0] === confirming);
+
+  async function handleConfirm() {
+    if (!confirming) return;
+    setWorking(true);
+    try {
+      const { result } =
+        confirming === "all"
+          ? await disconnectGarminAccount()
+          : await revokeGarminPurpose({ data: { purpose: confirming } });
+      toast.success(
+        result === "revoked"
+          ? "Autorização retirada."
+          : result === "disconnected"
+            ? "Garmin desconectada."
+            : "Paramos de usar seus dados. A Garmin ainda vai confirmar a saída.",
+      );
+    } catch (e) {
+      toast.error(
+        e instanceof Response
+          ? await e.text()
+          : e instanceof Error
+            ? e.message
+            : "Não foi possível concluir. Tente novamente.",
+      );
+    } finally {
+      setWorking(false);
+      setConfirming(null);
+      await qc.invalidateQueries({ queryKey: ["garmin-status"] });
+    }
+  }
+
   return (
-    <ul className="space-y-1 text-sm">
-      {GARMIN_OFFERED_PURPOSES.map((p) => (
-        <li key={p} className="flex justify-between gap-4">
-          <span>{PURPOSE_TEXT[p].title}</span>
-          <span className="text-muted-foreground">
-            {active.includes(p) ? "Autorizado" : "Não autorizado"}
-          </span>
-        </li>
-      ))}
-    </ul>
+    <>
+      {STATE_TEXT[state] ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          {STATE_TEXT[state]}
+        </p>
+      ) : (
+        <ul className="space-y-2 text-sm">
+          {GARMIN_OFFERED_PURPOSES.map((p) => (
+            <li key={p} className="flex items-center justify-between gap-4">
+              <span>{PURPOSE_TEXT[p].title}</span>
+              {active.includes(p) ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Retirar autorização: ${PURPOSE_TEXT[p].title}`}
+                  onClick={() => setConfirming(p)}
+                >
+                  Retirar
+                </Button>
+              ) : (
+                <span className="text-muted-foreground">Não autorizado</span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <Button size="sm" variant="outline" disabled={working} onClick={() => setConfirming("all")}>
+        {state === "leaving" ? "Tentar de novo agora" : "Desconectar Garmin"}
+      </Button>
+
+      <AlertDialog open={confirming !== null} onOpenChange={(o) => !o && setConfirming(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {leavesAll ? "Desconectar a Garmin?" : "Retirar esta autorização?"}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {leavesAll
+                ? "O 8020Pace para de usar seus dados da Garmin e cancela a autorização também na Garmin. Você pode conectar de novo quando quiser."
+                : "O 8020Pace para na hora. Para autorizar de novo, será preciso desconectar e conectar a Garmin."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-2 sm:gap-0">
+            <AlertDialogCancel disabled={working}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={working}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleConfirm();
+              }}
+            >
+              {working ? "Aguarde…" : leavesAll ? "Desconectar" : "Retirar"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 

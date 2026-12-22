@@ -52,6 +52,7 @@ import { Route as ApiIntegrationsGarminCallbackRouteImport } from './routes/api/
 import { Route as AuthenticatedIntegracoesStravaCallbackRouteImport } from './routes/_authenticated/integracoes.strava.callback'
 import { Route as AuthenticatedCorredorPlanilhaNovaRouteImport } from './routes/_authenticated/corredor.planilha.nova'
 import { Route as AuthenticatedAlunosStudentIdPrescricaoPlanIdRouteImport } from './routes/_authenticated/alunos.$studentId.prescricao.$planId'
+import { Route as ApiIntegrationsGarminWebhooksKeyKindRouteImport } from './routes/api/integrations.garmin.webhooks.$key.$kind'
 
 const TermosDeUsoRoute = TermosDeUsoRouteImport.update({
   id: '/termos-de-uso',
@@ -288,6 +289,12 @@ const AuthenticatedAlunosStudentIdPrescricaoPlanIdRoute =
     path: '/prescricao/$planId',
     getParentRoute: () => AuthenticatedAlunosStudentIdRoute,
   } as any)
+const ApiIntegrationsGarminWebhooksKeyKindRoute =
+  ApiIntegrationsGarminWebhooksKeyKindRouteImport.update({
+    id: '/api/integrations/garmin/webhooks/$key/$kind',
+    path: '/api/integrations/garmin/webhooks/$key/$kind',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -332,6 +339,7 @@ export interface FileRoutesByFullPath {
   '/api/integrations/garmin/callback': typeof ApiIntegrationsGarminCallbackRoute
   '/corredor/planilha/': typeof AuthenticatedCorredorPlanilhaIndexRoute
   '/alunos/$studentId/prescricao/$planId': typeof AuthenticatedAlunosStudentIdPrescricaoPlanIdRoute
+  '/api/integrations/garmin/webhooks/$key/$kind': typeof ApiIntegrationsGarminWebhooksKeyKindRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -375,6 +383,7 @@ export interface FileRoutesByTo {
   '/api/integrations/garmin/callback': typeof ApiIntegrationsGarminCallbackRoute
   '/corredor/planilha': typeof AuthenticatedCorredorPlanilhaIndexRoute
   '/alunos/$studentId/prescricao/$planId': typeof AuthenticatedAlunosStudentIdPrescricaoPlanIdRoute
+  '/api/integrations/garmin/webhooks/$key/$kind': typeof ApiIntegrationsGarminWebhooksKeyKindRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -421,6 +430,7 @@ export interface FileRoutesById {
   '/api/integrations/garmin/callback': typeof ApiIntegrationsGarminCallbackRoute
   '/_authenticated/corredor/planilha/': typeof AuthenticatedCorredorPlanilhaIndexRoute
   '/_authenticated/alunos/$studentId/prescricao/$planId': typeof AuthenticatedAlunosStudentIdPrescricaoPlanIdRoute
+  '/api/integrations/garmin/webhooks/$key/$kind': typeof ApiIntegrationsGarminWebhooksKeyKindRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -467,6 +477,7 @@ export interface FileRouteTypes {
     | '/api/integrations/garmin/callback'
     | '/corredor/planilha/'
     | '/alunos/$studentId/prescricao/$planId'
+    | '/api/integrations/garmin/webhooks/$key/$kind'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -510,6 +521,7 @@ export interface FileRouteTypes {
     | '/api/integrations/garmin/callback'
     | '/corredor/planilha'
     | '/alunos/$studentId/prescricao/$planId'
+    | '/api/integrations/garmin/webhooks/$key/$kind'
   id:
     | '__root__'
     | '/'
@@ -555,6 +567,7 @@ export interface FileRouteTypes {
     | '/api/integrations/garmin/callback'
     | '/_authenticated/corredor/planilha/'
     | '/_authenticated/alunos/$studentId/prescricao/$planId'
+    | '/api/integrations/garmin/webhooks/$key/$kind'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -575,6 +588,7 @@ export interface RootRouteChildren {
   TermosDeUsoRoute: typeof TermosDeUsoRoute
   IntegracoesGarminIndisponivelRoute: typeof IntegracoesGarminIndisponivelRoute
   ApiIntegrationsGarminCallbackRoute: typeof ApiIntegrationsGarminCallbackRoute
+  ApiIntegrationsGarminWebhooksKeyKindRoute: typeof ApiIntegrationsGarminWebhooksKeyKindRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -880,6 +894,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAlunosStudentIdPrescricaoPlanIdRouteImport
       parentRoute: typeof AuthenticatedAlunosStudentIdRoute
     }
+    '/api/integrations/garmin/webhooks/$key/$kind': {
+      id: '/api/integrations/garmin/webhooks/$key/$kind'
+      path: '/api/integrations/garmin/webhooks/$key/$kind'
+      fullPath: '/api/integrations/garmin/webhooks/$key/$kind'
+      preLoaderRoute: typeof ApiIntegrationsGarminWebhooksKeyKindRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -989,6 +1010,8 @@ const rootRouteChildren: RootRouteChildren = {
   TermosDeUsoRoute: TermosDeUsoRoute,
   IntegracoesGarminIndisponivelRoute: IntegracoesGarminIndisponivelRoute,
   ApiIntegrationsGarminCallbackRoute: ApiIntegrationsGarminCallbackRoute,
+  ApiIntegrationsGarminWebhooksKeyKindRoute:
+    ApiIntegrationsGarminWebhooksKeyKindRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

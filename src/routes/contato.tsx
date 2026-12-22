@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { PRIVACY_POLICY_URL } from "@/lib/legal";
 
 export const Route = createFileRoute("/contato")({ component: Contato });
 
@@ -37,9 +38,9 @@ function Contato() {
             <h2 className="font-semibold mb-1">Privacidade e dados</h2>
             <p className="text-sm text-muted-foreground mb-3">
               Para solicitações relacionadas aos seus dados pessoais, consulte nossa{" "}
-              <Link to="/politica-de-privacidade" className="text-primary hover:underline">
+              <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
                 Política de Privacidade
-              </Link>{" "}
+              </a>{" "}
               ou entre em contato:
             </p>
             <a
@@ -66,9 +67,9 @@ function Contato() {
           <div className="rounded-lg border p-6">
             <h2 className="font-semibold mb-1">Links úteis</h2>
             <div className="flex flex-col gap-2 mt-2">
-              <Link to="/politica-de-privacidade" className="text-sm text-primary hover:underline">
+              <a href={PRIVACY_POLICY_URL} target="_blank" rel="noopener noreferrer" className="text-sm text-primary hover:underline">
                 Política de Privacidade
-              </Link>
+              </a>
               <Link to="/termos-de-uso" className="text-sm text-primary hover:underline">
                 Termos de Uso
               </Link>

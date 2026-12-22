@@ -23,6 +23,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { PRIVACY_POLICY_URL } from "@/lib/legal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -44,7 +45,8 @@ type Offered = (typeof GARMIN_OFFERED_PURPOSES)[number];
 const PURPOSE_TEXT: Record<Offered, { title: string; description: string }> = {
   activities: {
     title: "Receber minhas atividades",
-    description: "Data, distância, tempo, ritmo e frequência cardíaca dos treinos gravados.",
+    description:
+      "Tipo, data, duração, distância, ritmo, trajeto (localização) e frequência cardíaca (dado de saúde) dos treinos gravados.",
   },
   workouts: {
     title: "Enviar treinos para o meu Garmin",
@@ -344,7 +346,17 @@ function ConsentDialog({
             </Label>
           </div>
           <p className="text-xs text-muted-foreground">
-            Sua assessoria não vê estes dados sem uma autorização separada.
+            Sua assessoria não vê estes dados sem uma autorização separada. Saiba como tratamos os
+            dados da Garmin na{" "}
+            <a
+              href={`${PRIVACY_POLICY_URL}#garmin`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-primary underline"
+            >
+              Política de Privacidade
+            </a>
+            .
           </p>
 
           <DialogFooter className="gap-2 sm:gap-0">

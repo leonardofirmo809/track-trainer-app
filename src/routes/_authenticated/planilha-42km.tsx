@@ -490,7 +490,7 @@ function Planilha42kmPage() {
                 <li>Fazer os exercícios de Alongamento, Mobilidade e Fortalecimento;</li>
                 <li>Após o aquecimento fazer os educativos de corrida;</li>
                 <li>Passar o feedback dos treinos, nem que seja apenas um "tudo certo";</li>
-                <li>Sincronizar o treino no seu aplicativo de GPS e no Strava;</li>
+                <li>Sincronizar o treino no seu aplicativo de GPS;</li>
                 <li>Qualquer dúvida entrar em contato.</li>
               </ul>
             </div>

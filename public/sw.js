@@ -3,13 +3,13 @@
  *
  * Strategy:
  *   - Non-GET requests          → network only (server functions, POST, etc.)
- *   - External origins          → network only (Supabase, Strava, fonts, CDN)
+ *   - External origins          → network only (Supabase, fonts, CDN)
  *   - Navigation requests       → network-first, offline.html fallback
  *   - /assets/** (hashed)       → cache-first (content-addressed, safe forever)
  *   - Icons / manifest          → stale-while-revalidate
  *   - Everything else (same-origin) → network only
  *
- * NEVER cached: authenticated pages, Supabase, Strava, server functions.
+ * NEVER cached: authenticated pages, Supabase, server functions.
  */
 
 const CACHE_NAME = "8020pace-shell-v2";
@@ -19,7 +19,6 @@ const OFFLINE_URL = "/offline.html";
 const EXTERNAL_PASSTHROUGH = [
   "supabase.co",
   "supabase.io",
-  "strava.com",
   "googleapis.com",
   "gstatic.com",
   "r2.dev",

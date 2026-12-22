@@ -72,45 +72,48 @@ export function GarminCard({ outcome }: { outcome?: string }) {
   if (!status?.available) return null;
 
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-center gap-2">
-          <Watch className="size-4 text-muted-foreground" />
-          <CardTitle className="text-base">Garmin Connect</CardTitle>
-          {status.connected && status.state === "connected" && (
-            <Badge variant="outline" className="text-xs border-emerald-500 text-emerald-600">
-              <CheckCircle2 className="size-3 mr-1" />
-              Conectado
-            </Badge>
+    <section>
+      <h2 className="text-lg font-semibold mb-3">Integrações</h2>
+      <Card>
+        <CardHeader>
+          <div className="flex items-center gap-2">
+            <Watch className="size-4 text-muted-foreground" />
+            <CardTitle className="text-base">Garmin Connect</CardTitle>
+            {status.connected && status.state === "connected" && (
+              <Badge variant="outline" className="text-xs border-emerald-500 text-emerald-600">
+                <CheckCircle2 className="size-3 mr-1" />
+                Conectado
+              </Badge>
+            )}
+          </div>
+          <CardDescription>
+            {status.connected
+              ? `Conectado em ${new Date(status.connectedAt).toLocaleDateString("pt-BR")}.`
+              : "Conecte sua conta Garmin ao 8020Pace. Você escolhe o que compartilhar."}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          {!status.connected && outcome && OUTCOME_TEXT[outcome] && (
+            <p role="alert" className="text-sm text-destructive">
+              {OUTCOME_TEXT[outcome]}
+            </p>
           )}
-        </div>
-        <CardDescription>
-          {status.connected
-            ? `Conectado em ${new Date(status.connectedAt).toLocaleDateString("pt-BR")}.`
-            : "Conecte sua conta Garmin ao 8020Pace. Você escolhe o que compartilhar."}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {!status.connected && outcome && OUTCOME_TEXT[outcome] && (
-          <p role="alert" className="text-sm text-destructive">
-            {OUTCOME_TEXT[outcome]}
-          </p>
+          {!status.connected && !outcome && status.endedByGarmin && (
+            <p role="alert" className="text-sm text-destructive">
+              A autorização foi encerrada na Garmin ou venceu. Conecte de novo para continuar.
+            </p>
+          )}
+          {status.connected ? (
+            <ConnectedPanel state={status.state} active={status.activePurposes} />
+          ) : (
+            <Button onClick={() => setOpen(true)}>Conectar Garmin</Button>
+          )}
+        </CardContent>
+        {!status.connected && (
+          <ConsentDialog open={open} onOpenChange={setOpen} knownSigner={status.signer} />
         )}
-        {!status.connected && !outcome && status.endedByGarmin && (
-          <p role="alert" className="text-sm text-destructive">
-            A autorização foi encerrada na Garmin ou venceu. Conecte de novo para continuar.
-          </p>
-        )}
-        {status.connected ? (
-          <ConnectedPanel state={status.state} active={status.activePurposes} />
-        ) : (
-          <Button onClick={() => setOpen(true)}>Conectar Garmin</Button>
-        )}
-      </CardContent>
-      {!status.connected && (
-        <ConsentDialog open={open} onOpenChange={setOpen} knownSigner={status.signer} />
-      )}
-    </Card>
+      </Card>
+    </section>
   );
 }
 

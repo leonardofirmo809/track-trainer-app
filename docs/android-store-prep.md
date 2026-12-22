@@ -171,7 +171,6 @@ Preencher o questionário de Data Safety declarando:
 | E-mail | Sim | Não | Autenticação |
 | Nome | Sim | Não | Identificação |
 | Dados de saúde/fitness | Sim | Não | Prescrição de treinos |
-| Dados do Strava (opcional) | Sim (se conectado) | Não | Sincronização de atividades |
 
 ### 11. Estratégia de release
 

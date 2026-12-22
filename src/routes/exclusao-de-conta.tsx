@@ -50,7 +50,6 @@ function ExclusaoDeConta() {
               <li>Dados do perfil (nome, e-mail)</li>
               <li>Histórico de treinos e planilhas</li>
               <li>Resultados de testes (3km, FTP)</li>
-              <li>Conexão com Strava (tokens serão revogados)</li>
               <li>Dados de uso e sessões</li>
             </ul>
           </div>

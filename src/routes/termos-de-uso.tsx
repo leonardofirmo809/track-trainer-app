@@ -33,8 +33,7 @@ function TermosDeUso() {
             <h2 className="text-lg font-semibold mb-2">2. Descrição do serviço</h2>
             <p className="text-muted-foreground leading-relaxed">
               O 8020Pace é uma plataforma de prescrição de treinos de corrida que conecta treinadores
-              e atletas. O serviço inclui planilhas personalizadas, acompanhamento de desempenho e
-              integração com aplicativos de corrida como o Strava.
+              e atletas. O serviço inclui planilhas personalizadas e acompanhamento de desempenho.
             </p>
           </section>
 

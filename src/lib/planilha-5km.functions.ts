@@ -4,6 +4,8 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import {
   assertCanManageStudentTraining,
+  assertCanEditStudentPlan,
+  canEditStudentPlan,
   assertCanCreateTrainingPlan,
   canUserCreateTrainingPlan,
 } from "@/lib/company-permissions.server";
@@ -49,7 +51,10 @@ export const getPlanilha5kmData = createServerFn({ method: "GET" })
     // exibida/editável, independente do plano comercial da empresa.
     const canCreate = await canUserCreateTrainingPlan(data.studentId, userId, "5km");
 
-    return { student: studentFull, coachId: student.coach_id, latestTest, plan, canCreate };
+    // false só para o atleta vendo a planilha do próprio treinador.
+    const canEdit = await canEditStudentPlan(student, userId);
+
+    return { student: studentFull, coachId: student.coach_id, latestTest, plan, canCreate, canEdit };
   });
 
 export const savePlanilha5kmConfig = createServerFn({ method: "POST" })
@@ -57,7 +62,7 @@ export const savePlanilha5kmConfig = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => configSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { userId } = context;
-    const student = await assertCanManageStudentTraining(data.studentId, userId, true);
+    const student = await assertCanEditStudentPlan(data.studentId, userId);
 
     const { data: existing } = await supabaseAdmin
       .from("training_plans")

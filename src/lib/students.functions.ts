@@ -112,6 +112,37 @@ export const getStudentPermissions = createServerFn({ method: "POST" })
     };
   });
 
+// ── getStudentNotes ───────────────────────────────────────────────────────────
+// Observações do treinador: a coluna não é legível pela API (nem pelo atleta).
+// A RLS decide quem vê o aluno; o próprio atleta só lê se também for equipe.
+
+export const getStudentNotes = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ studentId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { data: visible, error } = await context.supabase
+      .from("students")
+      .select("id, user_id")
+      .eq("id", data.studentId)
+      .maybeSingle();
+    if (error) throw new Response(error.message, { status: 500 });
+    if (!visible) throw new Response("Aluno não encontrado.", { status: 404 });
+    if (
+      visible.user_id === context.userId &&
+      !(await canCustomizeStudentTraining(data.studentId, context.userId))
+    ) {
+      return { notes: null };
+    }
+
+    const { data: row, error: notesErr } = await supabaseAdmin
+      .from("students")
+      .select("notes")
+      .eq("id", data.studentId)
+      .single();
+    if (notesErr) throw new Response(notesErr.message, { status: 500 });
+    return { notes: row.notes };
+  });
+
 // ── updateStudent ─────────────────────────────────────────────────────────────
 
 const updateStudentSchema = z.object({

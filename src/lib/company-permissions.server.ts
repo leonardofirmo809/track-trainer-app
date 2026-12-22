@@ -2,6 +2,7 @@ import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { canCustomizeStudentTrainingFromContext, type CustomizeTrainingContext } from "@/lib/customize-training-decision";
 import { canCreateTrainingPlan, type TrainingPlanDistance } from "@/lib/training-plan-access";
 import { isCompanyAccessActive } from "@/lib/company-access";
+import { ATHLETE_PLAN_LOCKED_MESSAGE, isPlanLockedForAthlete } from "@/lib/athlete-plan-lock";
 
 export { canCustomizeStudentTrainingFromContext, type CustomizeTrainingContext };
 
@@ -54,6 +55,34 @@ export async function assertCanManageStudentTraining(
   }
 
   throw new Response("Forbidden", { status: 403 });
+}
+
+/**
+ * Whether userId may write the student's plan. Only ever false for an athlete
+ * looking at their own profile while a coach is assigned to it — everyone else
+ * must already have passed assertCanManageStudentTraining.
+ */
+export async function canEditStudentPlan(
+  student: { id: string; coach_id: string | null; user_id: string | null },
+  userId: string,
+): Promise<boolean> {
+  if (!isPlanLockedForAthlete({ student, viewerId: userId, hasStaffAccess: false })) return true;
+  try {
+    await assertCanManageStudentTraining(student.id, userId, false);
+    return true;
+  } catch (err) {
+    if (err instanceof Response && err.status === 403) return false;
+    throw err;
+  }
+}
+
+/** assertCanManageStudentTraining (runner allowed) + the athlete lock above. */
+export async function assertCanEditStudentPlan(studentId: string, userId: string) {
+  const student = await assertCanManageStudentTraining(studentId, userId, true);
+  if (!(await canEditStudentPlan(student, userId))) {
+    throw new Response(ATHLETE_PLAN_LOCKED_MESSAGE, { status: 403 });
+  }
+  return student;
 }
 
 /**

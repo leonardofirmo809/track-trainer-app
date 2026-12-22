@@ -44,10 +44,10 @@ function Contato() {
               ou entre em contato:
             </p>
             <a
-              href="mailto:privacidade@8020pace.com.br"
+              href="mailto:leonardo@falapersonal.com"
               className="text-sm font-medium text-primary hover:underline"
             >
-              privacidade@8020pace.com.br
+              leonardo@falapersonal.com
             </a>
           </div>
 

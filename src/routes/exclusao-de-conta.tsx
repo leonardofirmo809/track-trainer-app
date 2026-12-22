@@ -25,10 +25,10 @@ function ExclusaoDeConta() {
               <li>
                 Envie um e-mail para{" "}
                 <a
-                  href="mailto:privacidade@8020pace.com.br"
+                  href="mailto:leonardo@falapersonal.com"
                   className="font-medium text-primary hover:underline"
                 >
-                  privacidade@8020pace.com.br
+                  leonardo@falapersonal.com
                 </a>{" "}
                 com o assunto: <strong>"Solicitação de exclusão de conta"</strong>.
               </li>

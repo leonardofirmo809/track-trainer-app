@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { workoutToFitBlob, type WorkoutForFit } from "@/lib/planilha-fit-export";
+import { garminInputFrom, toGarminWorkout } from "@/lib/garmin-workout";
+import { garminWorkoutToFit, type WorkoutForFit } from "@/lib/planilha-fit-export";
 import type { TrainingPlanDistance } from "@/lib/training-plan-access";
 import { downloadBlob } from "@/lib/planilha-pdf-theme";
 import type { SavedZone } from "@/lib/planilha-pdf-theme";
@@ -52,10 +53,10 @@ function buildFitFilename(studentName: string, distance: string, weekNum: number
   return `${name}-${dist}-semana-${String(weekNum).padStart(2, "0")}-treino-${String(sessionIdx).padStart(2, "0")}.fit`;
 }
 
-function triggerFit(studentName: string, distance: string, week: GarminWeek, sess: GarminSession): void {
+function triggerFit(studentName: string, distance: string, week: GarminWeek, sess: GarminSession, zones: SavedZone[] | null): void {
   const filename = buildFitFilename(studentName, distance, week.weekNum, sess.sessionIdx);
-  const wktName = filename.replace(/\.fit$/, "").slice(0, 15);
-  downloadBlob(workoutToFitBlob(sess.workout, wktName), filename);
+  const data = garminWorkoutToFit(toGarminWorkout(garminInputFrom(sess.workout, zones)));
+  downloadBlob(new Blob([data], { type: "application/octet-stream" }), filename);
 }
 
 function SessionList({ sessions, onDownload }: {
@@ -104,7 +105,7 @@ export function GarminExportDialog({ open, onClose, weeks, studentName, distance
     try {
       for (let i = 0; i < week.sessions.length; i++) {
         if (i > 0) await new Promise<void>((r) => setTimeout(r, 350));
-        triggerFit(studentName, distance, week, week.sessions[i]);
+        triggerFit(studentName, distance, week, week.sessions[i], zones);
       }
       setStep("done");
     } finally {
@@ -204,7 +205,7 @@ export function GarminExportDialog({ open, onClose, weeks, studentName, distance
             <p className="text-sm text-muted-foreground">Escolha o treino para baixar:</p>
             <SessionList
               sessions={week.sessions}
-              onDownload={(sess) => triggerFit(studentName, distance, week, sess)}
+              onDownload={(sess) => triggerFit(studentName, distance, week, sess, zones)}
             />
             <Button variant="ghost" size="sm" className="w-full" onClick={() => setStep("main")}>
               <ChevronLeft className="mr-1 size-4" /> Voltar
@@ -225,7 +226,7 @@ export function GarminExportDialog({ open, onClose, weeks, studentName, distance
             </p>
             <SessionList
               sessions={week.sessions}
-              onDownload={(sess) => triggerFit(studentName, distance, week, sess)}
+              onDownload={(sess) => triggerFit(studentName, distance, week, sess, zones)}
             />
             <Button variant="outline" className="w-full" onClick={onClose}>
               Fechar

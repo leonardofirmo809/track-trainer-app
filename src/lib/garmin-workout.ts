@@ -1,37 +1,42 @@
 // Converte um treino da planilha no formato "Workout" da Training API.
-// Fonte: training-api-workouts.json (portal da Garmin). O que a especificação
-// não define fica de fora:
-//   * não mostra onde vão as etapas de um bloco de repetição, então as
-//     repetições seguem abertas, uma etapa após a outra;
-//   * não informa a unidade do alvo de ritmo, então o alvo é OPEN e a zona e o
-//     ritmo vão no texto da etapa.
+// Fonte dos campos: training-api-workouts.json (portal da Garmin). O arquivo não
+// diz duas coisas, tiradas de três integrações públicas que citam a "Training API
+// Specification V2" e ainda por confirmar com um envio real:
+//   * as etapas de um bloco de repetição vão em `steps`, dentro do bloco, e
+//     stepOrder é uma contagem só, com o bloco antes das etapas dele;
+//   * o alvo PACE é velocidade em m/s, e o limite baixo é o ritmo mais lento.
+// Zona sem um dos limites (Z5 não tem teto) segue OPEN, com o ritmo no texto:
+// inventar o limite que falta mudaria a prescrição.
 import { z } from "zod";
 
 const zone = z.string().trim().min(1).max(10);
-const single = z.object({
+const singleItem = z.object({
   kind: z.literal("single"),
   value: z.number().positive().max(100_000),
   unit: z.enum(["min", "sec", "m"]),
   zone,
 });
 const item = z.discriminatedUnion("kind", [
-  single,
+  singleItem,
   z.object({
     kind: z.literal("intervals"),
     reps: z.number().int().min(1).max(50),
-    on: single,
-    off: single,
+    on: singleItem,
+    off: singleItem,
   }),
   z.object({
     kind: z.literal("test"),
     meters: z.number().positive().max(100_000),
     label: z.string().trim().max(120),
+    note: z.string().trim().max(300).optional(),
   }),
 ]);
 
 export const garminWorkoutInput = z.object({
   code: z.string().trim().max(40),
   type: z.string().trim().min(1).max(60),
+  /** Observação do treino, para a descrição na Garmin. */
+  note: z.string().trim().max(1000).optional(),
   sections: z
     .array(
       z.object({
@@ -41,7 +46,7 @@ export const garminWorkoutInput = z.object({
     )
     .min(1)
     .max(20),
-  /** Ritmo de cada zona em segundos por km, para o texto da etapa. */
+  /** Ritmo de cada zona em segundos por km. */
   paces: z
     .array(
       z.object({
@@ -54,6 +59,19 @@ export const garminWorkoutInput = z.object({
 });
 export type GarminWorkoutInput = z.infer<typeof garminWorkoutInput>;
 
+type ZonePace = { id: string; paceSlowSec: number | null; paceFastSec: number | null };
+
+/** Treino da planilha + zonas do atleta. Usado no envio e no arquivo .FIT. */
+export function garminInputFrom(workout: unknown, zones: ZonePace[] | null): GarminWorkoutInput {
+  const { code, type, note, sections } = workout as GarminWorkoutInput;
+  const paces = (zones ?? []).map((z) => ({
+    zone: z.id,
+    slowSec: z.paceSlowSec,
+    fastSec: z.paceFastSec,
+  }));
+  return { code, type, note, sections, paces };
+}
+
 type Intensity = "ACTIVE" | "WARMUP" | "COOLDOWN" | "RECOVERY" | "INTERVAL";
 export type GarminWorkoutStep = {
   type: "WorkoutStep";
@@ -62,12 +80,25 @@ export type GarminWorkoutStep = {
   description: string;
   durationType: "TIME" | "DISTANCE";
   durationValue: number;
-  targetType: "OPEN";
+} & (
+  | { targetType: "OPEN" }
+  /** m/s; Low é o ritmo mais lento. */
+  | { targetType: "PACE"; targetValueLow: number; targetValueHigh: number }
+);
+export type GarminRepeatStep = {
+  type: "WorkoutRepeatStep";
+  stepOrder: number;
+  repeatType: "REPEAT_UNTIL_STEPS_CMPLT";
+  repeatValue: number;
+  /** false: a última recuperação também foi prescrita. */
+  skipLastRestStep: false;
+  steps: GarminWorkoutStep[];
 };
 export type GarminWorkout = {
   workoutName: string;
+  description?: string;
   sport: "RUNNING";
-  steps: GarminWorkoutStep[];
+  steps: (GarminWorkoutStep | GarminRepeatStep)[];
 };
 
 const SECTION_INTENSITY = {
@@ -77,7 +108,11 @@ const SECTION_INTENSITY = {
   complement: "ACTIVE",
 } as const;
 
+/** Conta também os blocos e as etapas dentro deles. */
 const MAX_STEPS = 100;
+
+/** Segundos por km → m/s. Ritmo menor é velocidade maior. */
+const metersPerSecond = (secPerKm: number) => Math.round(1_000_000 / secPerKm) / 1000;
 
 const clock = (seconds: number) => {
   const total = Math.round(seconds);
@@ -86,7 +121,8 @@ const clock = (seconds: number) => {
 
 /** Lança erro se o treino não tiver etapas ou tiver etapas demais. */
 export function toGarminWorkout(input: GarminWorkoutInput): GarminWorkout {
-  const steps: GarminWorkoutStep[] = [];
+  const steps: GarminWorkout["steps"] = [];
+  let order = 0;
 
   const zoneText = (id: string) => {
     const pace = input.paces.find((p) => p.zone === id);
@@ -96,47 +132,78 @@ export function toGarminWorkout(input: GarminWorkoutInput): GarminWorkout {
     if (pace?.fastSec) return `${id} (mais lento que ${clock(pace.fastSec)}/km)`;
     return id;
   };
-  const push = (
-    intensity: Intensity,
-    description: string,
-    durationType: "TIME" | "DISTANCE",
-    durationValue: number,
-  ) =>
-    steps.push({
-      type: "WorkoutStep",
-      stepOrder: steps.length + 1,
-      intensity,
-      description,
-      durationType,
-      durationValue,
-      targetType: "OPEN",
-    });
-  const pushSingle = (s: z.infer<typeof single>, intensity: Intensity, prefix = "") =>
-    push(
-      intensity,
-      prefix + zoneText(s.zone),
-      s.unit === "m" ? "DISTANCE" : "TIME",
-      s.unit === "min" ? Math.round(s.value * 60) : s.value,
-    );
+  const targetOf = (id: string) => {
+    const pace = input.paces.find((p) => p.zone === id);
+    return pace?.fastSec && pace.slowSec
+      ? {
+          targetType: "PACE" as const,
+          targetValueLow: metersPerSecond(pace.slowSec),
+          targetValueHigh: metersPerSecond(pace.fastSec),
+        }
+      : { targetType: "OPEN" as const };
+  };
+  const single = (s: z.infer<typeof singleItem>, intensity: Intensity): GarminWorkoutStep => ({
+    type: "WorkoutStep",
+    stepOrder: ++order,
+    intensity,
+    description: zoneText(s.zone),
+    durationType: s.unit === "m" ? "DISTANCE" : "TIME",
+    durationValue: s.unit === "min" ? Math.round(s.value * 60) : s.value,
+    ...targetOf(s.zone),
+  });
 
   for (const section of input.sections)
     for (const it of section.items) {
-      if (it.kind === "single") pushSingle(it, SECTION_INTENSITY[section.name]);
-      else if (it.kind === "test") push("ACTIVE", it.label || "Teste", "DISTANCE", it.meters);
+      if (it.kind === "single") steps.push(single(it, SECTION_INTENSITY[section.name]));
+      else if (it.kind === "test")
+        steps.push({
+          type: "WorkoutStep",
+          stepOrder: ++order,
+          intensity: "ACTIVE",
+          description: [it.label || "Teste", it.note].filter(Boolean).join(". "),
+          durationType: "DISTANCE",
+          durationValue: it.meters,
+          targetType: "OPEN",
+        });
+      else if (it.reps === 1) steps.push(single(it.on, "INTERVAL"), single(it.off, "RECOVERY"));
       else
-        for (let rep = 1; rep <= it.reps; rep++) {
-          pushSingle(it.on, "INTERVAL", `${rep}/${it.reps} `);
-          pushSingle(it.off, "RECOVERY");
-        }
+        steps.push({
+          type: "WorkoutRepeatStep",
+          stepOrder: ++order,
+          repeatType: "REPEAT_UNTIL_STEPS_CMPLT",
+          repeatValue: it.reps,
+          skipLastRestStep: false,
+          steps: [single(it.on, "INTERVAL"), single(it.off, "RECOVERY")],
+        });
     }
 
-  if (steps.length === 0 || steps.length > MAX_STEPS)
+  if (order === 0 || order > MAX_STEPS)
     throw new Error("Garmin: treino sem etapas ou com etapas demais.");
   return {
     workoutName: [input.code, input.type].filter(Boolean).join(" "),
+    ...(input.note ? { description: input.note } : {}),
     sport: "RUNNING",
     steps,
   };
+}
+
+/**
+ * false = a Garmin devolveu etapas com outra estrutura (blocos, repetições ou
+ * quantidade). Resposta sem etapas não permite conferir e conta como igual.
+ */
+export function sameGarminStructure(sent: GarminWorkout, returned: unknown): boolean {
+  if (!Array.isArray(returned)) return true;
+  type Loose = { type?: unknown; repeatValue?: unknown; steps?: unknown } | null;
+  const shape = (steps: unknown[]): string =>
+    steps
+      .map((step) => {
+        const s = step as Loose;
+        return s?.type === "WorkoutRepeatStep"
+          ? `${s.repeatValue}(${shape(Array.isArray(s.steps) ? s.steps : [])})`
+          : "s";
+      })
+      .join(",");
+  return shape(sent.steps) === shape(returned);
 }
 
 const DAYS = ["DOM", "SEG", "TER", "QUA", "QUI", "SEX", "SAB"];

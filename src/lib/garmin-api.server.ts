@@ -2,7 +2,7 @@
 // (developerportal.garmin.com). O guia não define códigos de erro; por isso só
 // o "invalid_grant" padrão do OAuth (RFC 6749) é lido como token recusado.
 import type { GarminKeyring } from "./garmin-crypto.server.ts";
-import type { GarminWorkout } from "./garmin-workout.ts";
+import { sameGarminStructure, type GarminWorkout } from "./garmin-workout.ts";
 
 const TOKEN_URL = "https://connectapi.garmin.com/di-oauth2-service/oauth/token";
 const USER_URL = "https://apis.garmin.com/wellness-api/rest/user";
@@ -134,11 +134,14 @@ export async function createGarminWorkout(
   fetch: GarminFetch,
   access: string,
   workout: GarminWorkout,
-): Promise<number> {
+): Promise<{ workoutId: number; intact: boolean }> {
   const res = await call(fetch, "workout", GARMIN_WORKOUT_URL, sendJson(access, workout));
-  const body = (await res.json().catch(() => null)) as { workoutId?: unknown } | null;
+  const body = (await res.json().catch(() => null)) as {
+    workoutId?: unknown;
+    steps?: unknown;
+  } | null;
   if (!isId(body?.workoutId)) throw new GarminApiError("workout", null);
-  return body.workoutId;
+  return { workoutId: body.workoutId, intact: sameGarminStructure(workout, body.steps) };
 }
 
 /** `date` em AAAA-MM-DD. */

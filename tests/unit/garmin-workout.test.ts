@@ -8,6 +8,7 @@ import { GARMIN_SCHEDULE_URL, GARMIN_WORKOUT_URL } from "../../src/lib/garmin-ap
 import { loadGarminConfig, sealGarminTokens } from "../../src/lib/garmin-oauth.server.ts";
 import { GarminNotAllowedError } from "../../src/lib/garmin-session.server.ts";
 import {
+  garminInputFrom,
   garminWorkoutInput,
   nextDateFor,
   planDateFor,
@@ -18,7 +19,24 @@ import {
   sendGarminWorkoutOnce,
   type GarminSendStatus,
 } from "../../src/lib/garmin-workout-send.server.ts";
+import { garminWorkoutToFit } from "../../src/lib/planilha-fit-export.ts";
 import { createGarminMemoryStore } from "../support/garmin-memory-store.ts";
+
+const step = (
+  stepOrder: number,
+  intensity: string,
+  durationType: string,
+  durationValue: number,
+  description: string,
+) => ({
+  type: "WorkoutStep",
+  stepOrder,
+  intensity,
+  description,
+  durationType,
+  durationValue,
+  targetType: "OPEN",
+});
 
 const input = garminWorkoutInput.parse({
   code: "T1",
@@ -41,18 +59,152 @@ const input = garminWorkoutInput.parse({
   paces: [{ zone: "Z5", slowSec: 270, fastSec: 245.4 }],
 });
 
-test("converts units, unrolls repeats in order and describes the pace", () => {
-  const { steps, ...rest } = toGarminWorkout(input);
-  assert.deepEqual(rest, { workoutName: "T1 Intervalado Curto", sport: "RUNNING" });
+test("converts units, keeps the repeat block and sends the pace as a target", () => {
+  const z5 = { targetType: "PACE", targetValueLow: 3.704, targetValueHigh: 4.075 };
+  assert.deepEqual(toGarminWorkout(input), {
+    workoutName: "T1 Intervalado Curto",
+    sport: "RUNNING",
+    steps: [
+      step(1, "WARMUP", "TIME", 450, "Z1"),
+      {
+        type: "WorkoutRepeatStep",
+        stepOrder: 2,
+        repeatType: "REPEAT_UNTIL_STEPS_CMPLT",
+        repeatValue: 2,
+        skipLastRestStep: false,
+        steps: [
+          { ...step(3, "INTERVAL", "DISTANCE", 400, "Z5 (4:05 a 4:30/km)"), ...z5 },
+          step(4, "RECOVERY", "TIME", 90, "Z1"),
+        ],
+      },
+      step(5, "ACTIVE", "DISTANCE", 3000, "Teste 3km"),
+    ],
+  });
+});
+
+// Treino fictício do pedido: 10 min, 5x (800 m a 4:50-5:10 + 2 min de trote), 10 min.
+const example = garminInputFrom(
+  {
+    code: "T2",
+    type: "Intervalado Longo",
+    note: "Percurso plano",
+    sections: [
+      { name: "warmup", items: [{ kind: "single", value: 10, unit: "min", zone: "Z1" }] },
+      {
+        name: "main",
+        items: [
+          {
+            kind: "intervals",
+            reps: 5,
+            on: { kind: "single", value: 800, unit: "m", zone: "Z4" },
+            off: { kind: "single", value: 2, unit: "min", zone: "Z1" },
+          },
+        ],
+      },
+      { name: "recovery", items: [{ kind: "single", value: 10, unit: "min", zone: "Z1" }] },
+    ],
+  },
+  [{ id: "Z4", paceSlowSec: 310, paceFastSec: 290 }],
+);
+
+test("example workout: order, repeats, pace range and note", () => {
+  const { steps, description } = toGarminWorkout(garminWorkoutInput.parse(example));
+  assert.equal(description, "Percurso plano");
+  const [warmup, block, cooldown] = steps;
+  assert.deepEqual(warmup, step(1, "WARMUP", "TIME", 600, "Z1"));
+  assert.deepEqual(cooldown, step(5, "COOLDOWN", "TIME", 600, "Z1"));
+  assert.ok(block.type === "WorkoutRepeatStep" && block.repeatValue === 5);
+  const [run, jog] = block.steps;
+  // O ritmo mais lento (5:10) é a velocidade menor.
+  assert.ok(run.targetType === "PACE" && run.targetValueLow < run.targetValueHigh);
+  assert.equal(Math.round(1000 / run.targetValueLow), 310);
+  assert.equal(Math.round(1000 / run.targetValueHigh), 290);
+  assert.deepEqual(jog, step(4, "RECOVERY", "TIME", 120, "Z1"));
+});
+
+test("a zone without a limit stays open, with the pace in the text", () => {
+  const paces = [{ zone: "Z5", slowSec: 240, fastSec: null }];
+  const block = toGarminWorkout({ ...input, paces }).steps[1];
+  assert.ok(block.type === "WorkoutRepeatStep");
+  assert.equal(block.steps[0].targetType, "OPEN");
+  assert.equal(block.steps[0].description, "Z5 (mais rápido que 4:00/km)");
+});
+
+test("steps over the limit are refused, counting blocks and their steps", () => {
+  const one = { kind: "single" as const, value: 1, unit: "min" as const, zone: "Z1" };
+  const of = (n: number) =>
+    [50, 50, 50].map((size, i) => ({
+      name: "main" as const,
+      items: Array.from({ length: Math.max(0, Math.min(size, n - i * 50)) }, () => one),
+    }));
+  assert.equal(toGarminWorkout({ ...input, sections: of(100) }).steps.length, 100);
+  assert.throws(() => toGarminWorkout({ ...input, sections: of(101) }));
+});
+
+/** Lê um .FIT pela numeração oficial (perfil 21.223), sem usar o gerador. */
+function readFit(bytes: Uint8Array) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const crc = (end: number) => {
+    let value = 0;
+    for (const byte of bytes.subarray(0, end)) {
+      value ^= byte;
+      for (let bit = 0; bit < 8; bit++) value = value & 1 ? (value >> 1) ^ 0xa001 : value >> 1;
+    }
+    return value;
+  };
+  assert.equal(view.getUint32(4, true), bytes.length - 16);
+  assert.equal(view.getUint16(12, true), crc(12));
+  assert.equal(view.getUint16(bytes.length - 2, true), crc(bytes.length - 2));
+  const definitions = new Map<number, { message: number; fields: number[][] }>();
+  const records: { message: number; fields: Record<number, number | string> }[] = [];
+  let at = 14;
+  while (at < bytes.length - 2) {
+    const header = bytes[at++];
+    if (header & 0x40) {
+      const count = bytes[at + 4];
+      const fields = Array.from({ length: count }, (_, i) => [
+        ...bytes.subarray(at + 5 + i * 3, at + 8 + i * 3),
+      ]);
+      definitions.set(header & 15, { message: view.getUint16(at + 2, true), fields });
+      at += 5 + count * 3;
+      continue;
+    }
+    const { message, fields } = definitions.get(header & 15)!;
+    const values: Record<number, number | string> = {};
+    for (const [num, size, type] of fields) {
+      values[num] =
+        type === 7
+          ? new TextDecoder("utf-8", { fatal: true })
+              .decode(bytes.subarray(at, at + size))
+              .replace(/\0+$/, "")
+          : size === 4
+            ? view.getUint32(at, true)
+            : size === 2
+              ? view.getUint16(at, true)
+              : bytes[at];
+      at += size;
+    }
+    records.push({ message, fields: values });
+  }
+  return records;
+}
+
+test(".FIT file: official field numbers, repeat block and speed target", () => {
+  const records = readFit(garminWorkoutToFit(toGarminWorkout(example)));
+  const [workout] = records.filter((r) => r.message === 26);
+  // esporte (1 = corrida), quantidade de etapas, nome
+  assert.deepEqual(workout.fields, { 4: 1, 6: 5, 8: "T2 Intervalado Longo" });
+  // duração (tipo, valor), alvo (tipo, valor, mínimo, máximo), intensidade, texto
   assert.deepEqual(
-    steps.map((s) => [s.stepOrder, s.intensity, s.durationType, s.durationValue, s.description]),
+    records
+      .filter((r) => r.message === 27)
+      .map(({ fields: f }) => [f[254], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8]]),
     [
-      [1, "WARMUP", "TIME", 450, "Z1"],
-      [2, "INTERVAL", "DISTANCE", 400, "1/2 Z5 (4:05 a 4:30/km)"],
-      [3, "RECOVERY", "TIME", 90, "Z1"],
-      [4, "INTERVAL", "DISTANCE", 400, "2/2 Z5 (4:05 a 4:30/km)"],
-      [5, "RECOVERY", "TIME", 90, "Z1"],
-      [6, "ACTIVE", "DISTANCE", 3000, "Teste 3km"],
+      [0, 0, 600_000, 2, 0, 0, 0, 2, "Z1"],
+      [1, 1, 80_000, 0, 0, 3226, 3448, 5, "Z4 (4:50 a 5:10/km)"],
+      [2, 0, 120_000, 2, 0, 0, 0, 4, "Z1"],
+      [3, 6, 1, 2, 5, 0, 0, 0, ""],
+      [4, 0, 600_000, 2, 0, 0, 0, 3, "Z1"],
     ],
   );
 });
@@ -70,13 +222,48 @@ function findWorkouts(value: unknown): { code: string }[] {
   return Object.values(value).flatMap(findWorkouts);
 }
 
+const zones = [
+  { id: "Z1", paceSlowSec: 500, paceFastSec: 395 },
+  { id: "Z5", paceSlowSec: 261, paceFastSec: null },
+];
+
 for (const distance of ["5km", "10km", "21km", "42km"])
   test(`every ${distance} catalog workout is accepted`, async () => {
     const catalog = await import(`../../src/lib/planilha-${distance}-data.ts`);
     const workouts = findWorkouts({ ...catalog });
     assert.ok(workouts.length > 0);
-    for (const workout of workouts)
-      assert.ok(toGarminWorkout(garminWorkoutInput.parse({ ...workout, paces: [] })).steps.length);
+    for (const workout of workouts) {
+      const parsed = garminWorkoutInput.parse(garminInputFrom(workout, zones));
+      const sent = toGarminWorkout(parsed);
+      const all = sent.steps.flatMap((s) =>
+        s.type === "WorkoutRepeatStep" ? [s, ...s.steps] : [s],
+      );
+      assert.deepEqual(
+        all.map((s) => s.stepOrder),
+        all.map((_, i) => i + 1),
+      );
+      // Tempo e distância enviados = prescritos.
+      const expected = { TIME: 0, DISTANCE: 0 };
+      const add = (value: number, unit: string, reps = 1) => {
+        if (unit === "m") expected.DISTANCE += value * reps;
+        else expected.TIME += value * reps * (unit === "min" ? 60 : 1);
+      };
+      for (const it of parsed.sections.flatMap((s) => s.items)) {
+        if (it.kind === "single") add(it.value, it.unit);
+        else if (it.kind === "test") add(it.meters, "m");
+        else for (const part of [it.on, it.off]) add(part.value, part.unit, it.reps);
+      }
+      const total = { TIME: 0, DISTANCE: 0 };
+      for (const s of sent.steps)
+        for (const part of s.type === "WorkoutRepeatStep" ? s.steps : [s])
+          total[part.durationType] +=
+            part.durationValue * (s.type === "WorkoutRepeatStep" ? s.repeatValue : 1);
+      assert.deepEqual(total, expected);
+      assert.equal(
+        readFit(garminWorkoutToFit(sent)).filter((r) => r.message === 27).length,
+        all.length,
+      );
+    }
   });
 
 test("a workout without steps is refused", () => {
@@ -126,7 +313,7 @@ async function setup() {
   } as Parameters<typeof memory.store.saveConnection>[0]);
   memory.consents.set("a", new Set(["workouts"]));
   const calls: { route: string; body: unknown }[] = [];
-  const control = { scheduleStatus: 200 };
+  const control: { scheduleStatus: number; steps?: unknown } = { scheduleStatus: 200 };
   const deps = {
     config,
     store: memory.store,
@@ -136,7 +323,7 @@ async function setup() {
         route: `${init.method} ${url}`,
         body: init.body ? JSON.parse(String(init.body)) : null,
       });
-      if (url === GARMIN_WORKOUT_URL) return Response.json({ workoutId: 77 });
+      if (url === GARMIN_WORKOUT_URL) return Response.json({ workoutId: 77, steps: control.steps });
       if (init.method === "DELETE") return new Response(null, { status: 204 });
       return Response.json(5, { status: control.scheduleStatus });
     },
@@ -161,6 +348,21 @@ test("send: removes the workout when it cannot be scheduled", async () => {
     status: 500,
   });
   assert.equal(t.calls.at(-1)?.route, `DELETE ${GARMIN_WORKOUT_URL}/77`);
+});
+
+test("send: a workout stored with another structure is removed, not scheduled", async () => {
+  const t = await setup();
+  const workout = toGarminWorkout(input);
+  t.control.steps = workout.steps;
+  await sendGarminWorkout(t.deps, "a", workout, "2026-12-24");
+  // O bloco voltou sem as etapas dele.
+  t.control.steps = workout.steps.map((s) => ({ ...s, steps: undefined }));
+  t.calls.length = 0;
+  await assert.rejects(sendGarminWorkout(t.deps, "a", workout, "2026-12-24"), { status: 200 });
+  assert.deepEqual(
+    t.calls.map((c) => c.route),
+    [`POST ${GARMIN_WORKOUT_URL}`, `DELETE ${GARMIN_WORKOUT_URL}/77`],
+  );
 });
 
 test("send: nothing reaches Garmin without the workouts consent", async () => {

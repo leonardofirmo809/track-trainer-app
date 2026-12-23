@@ -7,12 +7,12 @@ import { Input } from "@/components/ui/input";
 import type { GarminSession, GarminWeek } from "@/components/planilha/GarminExportDialog";
 import { getGarminSendInfo, sendWorkoutToGarmin } from "@/lib/garmin.functions";
 import {
+  garminInputFrom,
   garminWorkoutHash,
   garminWorkoutKey,
   nextDateFor,
   planDateFor,
   toGarminWorkout,
-  type GarminWorkoutInput,
 } from "@/lib/garmin-workout";
 import type { TrainingPlanDistance } from "@/lib/training-plan-access";
 import type { SavedZone } from "@/lib/planilha-pdf-theme";
@@ -71,15 +71,7 @@ export function GarminSendPanel({
       </p>
     );
 
-  const paces = (zones ?? []).map((z) => ({
-    zone: z.id,
-    slowSec: z.paceSlowSec,
-    fastSec: z.paceFastSec,
-  }));
-  const asInput = (session: GarminSession): GarminWorkoutInput => {
-    const { code, type, sections } = session.workout as unknown as GarminWorkoutInput;
-    return { code, type, sections, paces };
-  };
+  const asInput = (session: GarminSession) => garminInputFrom(session.workout, zones);
   const statusOf = (session: GarminSession, date: string) => {
     const workout = asInput(session);
     const key = garminWorkoutKey(distance, workout.code);

@@ -1,6 +1,7 @@
 // Garmin FIT Workout binary file generator.
 // Spec: Flexible and Interoperable Data Transfer (FIT) Protocol.
 // Implements only what's needed for workout files — no external dependencies.
+// Field numbers: official FIT profile 21.223 (@garmin/fitsdk, src/profile.js).
 
 // CRC-16 table from Garmin FIT SDK
 const CRC_TABLE: readonly number[] = [
@@ -38,43 +39,57 @@ export const DUR_OPEN     = 5; // open-ended step
 export const DUR_REPEAT   = 6; // repeat: duration_value = step_idx to return to, target_value = reps
 
 // ── Public target type constants ──────────────────────────────────────────────
+export const TGT_SPEED = 0; // custom range in mm/s (targetLow/targetHigh)
 export const TGT_OPEN = 2; // no specific target
 
 // ── Public intensity constants ────────────────────────────────────────────────
 export const INT_ACTIVE   = 0;
-export const INT_REST     = 1;
 export const INT_WARMUP   = 2;
 export const INT_COOLDOWN = 3;
+export const INT_RECOVERY = 4;
+export const INT_INTERVAL = 5;
 
 // ── Public types ──────────────────────────────────────────────────────────────
 
 export type FitWorkoutStep = {
-  /** Step name, max 15 visible chars (stored in 16-byte null-terminated field). */
-  name: string;
+  /** Text shown with the step. */
+  notes: string;
   durationType: number;
   durationValue: number;
   targetType: number;
   /** For open target: 0. For repeat steps: number of repetitions. */
   targetValue: number;
+  /** Speed target only, in mm/s; low is the slower pace. */
+  targetLow: number;
+  targetHigh: number;
   intensity: number;
 };
 
 export type FitWorkout = {
-  /** Workout name, max 15 visible chars. */
   name: string;
   steps: FitWorkoutStep[];
 };
 
 // ── Binary generator ──────────────────────────────────────────────────────────
 
-export function generateFitWorkout(wkt: FitWorkout): Uint8Array {
+// String fields have a fixed size in bytes, null terminator included.
+const NAME_SIZE = 32;
+const NOTES_SIZE = 64;
+
+export function generateFitWorkout(wkt: FitWorkout): Uint8Array<ArrayBuffer> {
   const b: number[] = [];
 
   const b1 = (v: number) => b.push(v & 0xff);
   const b2 = (v: number) => { b1(v); b1(v >> 8); };
   const b4 = (v: number) => { b1(v); b1(v >> 8); b1(v >> 16); b1(v >> 24); };
   const bStr = (s: string, len: number) => {
-    const enc = new TextEncoder().encode(s.slice(0, len - 1));
+    // Cuts whole characters, always leaving room for the null terminator.
+    let text = s;
+    let enc = new TextEncoder().encode(text);
+    while (enc.length > len - 1) {
+      text = Array.from(text).slice(0, -1).join("");
+      enc = new TextEncoder().encode(text);
+    }
     for (let i = 0; i < len; i++) b1(i < enc.length ? enc[i] : 0);
   };
 
@@ -99,37 +114,41 @@ export function generateFitWorkout(wkt: FitWorkout): Uint8Array {
 
   // ── Definition message: workout (global mesg 26) ──────────────────────────
   b1(0x40 | LM_WORKOUT); b1(0); b1(0); b2(26); b1(3);
-  b1(0); b1(1);  b1(T_ENUM);   // sport (field 0)
-  b1(2); b1(2);  b1(T_UINT16); // num_valid_steps (field 2)
-  b1(3); b1(16); b1(T_STRING); // wkt_name (field 3)
+  b1(4); b1(1);  b1(T_ENUM);   // sport (field 4)
+  b1(6); b1(2);  b1(T_UINT16); // num_valid_steps (field 6)
+  b1(8); b1(NAME_SIZE); b1(T_STRING); // wkt_name (field 8)
 
   // ── Data message: workout ─────────────────────────────────────────────────
   b1(LM_WORKOUT);
   b1(1);                  // sport = 1 (running)
   b2(wkt.steps.length);   // num_valid_steps
-  bStr(wkt.name, 16);     // wkt_name
+  bStr(wkt.name, NAME_SIZE);     // wkt_name
 
   // ── Definition message: workout_step (global mesg 27) ────────────────────
-  b1(0x40 | LM_WKT_STEP); b1(0); b1(0); b2(27); b1(7);
+  b1(0x40 | LM_WKT_STEP); b1(0); b1(0); b2(27); b1(9);
   b1(254); b1(2);  b1(T_UINT16); // message_index (field 254)
-  b1(0);   b1(16); b1(T_STRING); // wkt_step_name (field 0)
-  b1(2);   b1(1);  b1(T_ENUM);   // duration_type (field 2)
-  b1(3);   b1(4);  b1(T_UINT32); // duration_value (field 3)
-  b1(4);   b1(1);  b1(T_ENUM);   // target_type (field 4)
-  b1(5);   b1(4);  b1(T_UINT32); // target_value (field 5)
-  b1(8);   b1(1);  b1(T_ENUM);   // intensity (field 8)
+  b1(1);   b1(1);  b1(T_ENUM);   // duration_type (field 1)
+  b1(2);   b1(4);  b1(T_UINT32); // duration_value (field 2)
+  b1(3);   b1(1);  b1(T_ENUM);   // target_type (field 3)
+  b1(4);   b1(4);  b1(T_UINT32); // target_value (field 4)
+  b1(5);   b1(4);  b1(T_UINT32); // custom_target_value_low (field 5)
+  b1(6);   b1(4);  b1(T_UINT32); // custom_target_value_high (field 6)
+  b1(7);   b1(1);  b1(T_ENUM);   // intensity (field 7)
+  b1(8);   b1(NOTES_SIZE); b1(T_STRING); // notes (field 8)
 
   // ── Data messages: workout_step (one per step) ────────────────────────────
   for (let i = 0; i < wkt.steps.length; i++) {
     const s = wkt.steps[i];
     b1(LM_WKT_STEP);
     b2(i);               // message_index
-    bStr(s.name, 16);    // wkt_step_name
     b1(s.durationType);  // duration_type
     b4(s.durationValue); // duration_value
     b1(s.targetType);    // target_type
     b4(s.targetValue);   // target_value
+    b4(s.targetLow);     // custom_target_value_low
+    b4(s.targetHigh);    // custom_target_value_high
     b1(s.intensity);     // intensity
+    bStr(s.notes, NOTES_SIZE); // notes
   }
 
   // ── Assemble file: header + data records + CRC ────────────────────────────

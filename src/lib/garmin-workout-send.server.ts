@@ -30,10 +30,12 @@ export async function sendGarminWorkout(
   workout: GarminWorkout,
   date: string,
 ): Promise<number> {
-  const workoutId = await withGarminSync(deps, userId, "workouts", (access) =>
+  const { workoutId, intact } = await withGarminSync(deps, userId, "workouts", (access) =>
     createGarminWorkout(deps.fetch, access, workout),
   );
   try {
+    // Um treino com outra estrutura não pode chegar ao relógio como se fosse o prescrito.
+    if (!intact) throw new GarminApiError("estrutura do treino", 200);
     await withGarminSync(deps, userId, "workouts", (access) =>
       scheduleGarminWorkout(deps.fetch, access, workoutId, date),
     );

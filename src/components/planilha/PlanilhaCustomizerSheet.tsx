@@ -460,7 +460,7 @@ export function PlanilhaCustomizerSheet<TPhase extends number>(props: PlanilhaCu
 
 type EditorMode = "patch" | "added" | "new";
 
-function WorkoutEditorDialog(props: {
+export function WorkoutEditorDialog(props: {
   mode: EditorMode;
   title: string;
   initial: WorkoutLike;

@@ -103,6 +103,7 @@ function Layout() {
     const allowed =
       p.startsWith("/corredor") ||
       p.startsWith("/planilha-") ||
+      p === "/calendario" ||
       p === "/teste-3km" ||
       p.startsWith("/teste-3km/") ||
       p === "/minha-conta" ||

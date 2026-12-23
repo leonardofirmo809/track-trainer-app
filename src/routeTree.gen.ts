@@ -33,6 +33,7 @@ import { Route as AuthenticatedPlanilha10kmRouteImport } from './routes/_authent
 import { Route as AuthenticatedMinhaMarcaRouteImport } from './routes/_authenticated/minha-marca'
 import { Route as AuthenticatedMinhaContaRouteImport } from './routes/_authenticated/minha-conta'
 import { Route as AuthenticatedDashboardRouteImport } from './routes/_authenticated/dashboard'
+import { Route as AuthenticatedCalendarioRouteImport } from './routes/_authenticated/calendario'
 import { Route as AuthenticatedAdminRouteImport } from './routes/_authenticated/admin'
 import { Route as AuthenticatedCorredorIndexRouteImport } from './routes/_authenticated/corredor.index'
 import { Route as AuthenticatedAlunosIndexRouteImport } from './routes/_authenticated/alunos.index'
@@ -177,6 +178,11 @@ const AuthenticatedDashboardRoute = AuthenticatedDashboardRouteImport.update({
   path: '/dashboard',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedCalendarioRoute = AuthenticatedCalendarioRouteImport.update({
+  id: '/calendario',
+  path: '/calendario',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
 const AuthenticatedAdminRoute = AuthenticatedAdminRouteImport.update({
   id: '/admin',
   path: '/admin',
@@ -312,6 +318,7 @@ export interface FileRoutesByFullPath {
   '/signup': typeof SignupRoute
   '/termos-de-uso': typeof TermosDeUsoRoute
   '/admin': typeof AuthenticatedAdminRouteWithChildren
+  '/calendario': typeof AuthenticatedCalendarioRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/minha-conta': typeof AuthenticatedMinhaContaRoute
   '/minha-marca': typeof AuthenticatedMinhaMarcaRoute
@@ -356,6 +363,7 @@ export interface FileRoutesByTo {
   '/recuperar-senha': typeof RecuperarSenhaRoute
   '/signup': typeof SignupRoute
   '/termos-de-uso': typeof TermosDeUsoRoute
+  '/calendario': typeof AuthenticatedCalendarioRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/minha-conta': typeof AuthenticatedMinhaContaRoute
   '/minha-marca': typeof AuthenticatedMinhaMarcaRoute
@@ -403,6 +411,7 @@ export interface FileRoutesById {
   '/signup': typeof SignupRoute
   '/termos-de-uso': typeof TermosDeUsoRoute
   '/_authenticated/admin': typeof AuthenticatedAdminRouteWithChildren
+  '/_authenticated/calendario': typeof AuthenticatedCalendarioRoute
   '/_authenticated/dashboard': typeof AuthenticatedDashboardRoute
   '/_authenticated/minha-conta': typeof AuthenticatedMinhaContaRoute
   '/_authenticated/minha-marca': typeof AuthenticatedMinhaMarcaRoute
@@ -450,6 +459,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/termos-de-uso'
     | '/admin'
+    | '/calendario'
     | '/dashboard'
     | '/minha-conta'
     | '/minha-marca'
@@ -494,6 +504,7 @@ export interface FileRouteTypes {
     | '/recuperar-senha'
     | '/signup'
     | '/termos-de-uso'
+    | '/calendario'
     | '/dashboard'
     | '/minha-conta'
     | '/minha-marca'
@@ -540,6 +551,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/termos-de-uso'
     | '/_authenticated/admin'
+    | '/_authenticated/calendario'
     | '/_authenticated/dashboard'
     | '/_authenticated/minha-conta'
     | '/_authenticated/minha-marca'
@@ -761,6 +773,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedDashboardRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/calendario': {
+      id: '/_authenticated/calendario'
+      path: '/calendario'
+      fullPath: '/calendario'
+      preLoaderRoute: typeof AuthenticatedCalendarioRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/admin': {
       id: '/_authenticated/admin'
       path: '/admin'
@@ -944,6 +963,7 @@ const AuthenticatedAlunosStudentIdRouteWithChildren =
 
 interface AuthenticatedRouteChildren {
   AuthenticatedAdminRoute: typeof AuthenticatedAdminRouteWithChildren
+  AuthenticatedCalendarioRoute: typeof AuthenticatedCalendarioRoute
   AuthenticatedDashboardRoute: typeof AuthenticatedDashboardRoute
   AuthenticatedMinhaContaRoute: typeof AuthenticatedMinhaContaRoute
   AuthenticatedMinhaMarcaRoute: typeof AuthenticatedMinhaMarcaRoute
@@ -964,6 +984,7 @@ interface AuthenticatedRouteChildren {
 
 const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedAdminRoute: AuthenticatedAdminRouteWithChildren,
+  AuthenticatedCalendarioRoute: AuthenticatedCalendarioRoute,
   AuthenticatedDashboardRoute: AuthenticatedDashboardRoute,
   AuthenticatedMinhaContaRoute: AuthenticatedMinhaContaRoute,
   AuthenticatedMinhaMarcaRoute: AuthenticatedMinhaMarcaRoute,

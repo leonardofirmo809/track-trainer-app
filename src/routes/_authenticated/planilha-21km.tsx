@@ -516,6 +516,9 @@ function Planilha21kmPage() {
         weeks={garminWeeks}
         studentName={dataQuery.data?.student?.full_name ?? "aluno"}
         distance="21km"
+        studentId={studentId}
+        zones={zones}
+        customized={activeSource === "advanced"}
       />
 
       <Dialog open={!!openWorkout} onOpenChange={(o) => !o && setOpenWorkout(null)}>

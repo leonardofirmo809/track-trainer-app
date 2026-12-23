@@ -513,6 +513,9 @@ function Planilha10kmPage() {
         weeks={garminWeeks}
         studentName={dataQuery.data?.student?.full_name ?? "aluno"}
         distance="10km"
+        studentId={studentId}
+        zones={zones}
+        customized={activeSource === "advanced"}
       />
 
       {/* Modal detalhes */}

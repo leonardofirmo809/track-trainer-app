@@ -16,7 +16,14 @@ import {
 } from "@/lib/garmin-feature";
 import { loadGarminConfig, startGarminOAuth } from "@/lib/garmin-oauth.server";
 import { garminDeps } from "@/lib/garmin-deps.server";
-import { disconnectGarmin } from "@/lib/garmin-session.server";
+import { GarminApiError } from "@/lib/garmin-api.server";
+import {
+  GarminEndedError,
+  GarminNotAllowedError,
+  disconnectGarmin,
+} from "@/lib/garmin-session.server";
+import { garminWorkoutInput, toGarminWorkout } from "@/lib/garmin-workout";
+import { sendGarminWorkout } from "@/lib/garmin-workout-send.server";
 import {
   createGarminStore,
   replaceGarminConsents,
@@ -80,6 +87,7 @@ export const getGarminStatus = createServerFn({ method: "GET" })
     return {
       available: true as const,
       connected: true as const,
+      studentId: student.id,
       connectedAt: row.connected_at as string,
       state: (row.disconnect_requested_at ? "leaving" : row.status) as
         | "connected"
@@ -214,6 +222,54 @@ export const revokeGarminPurpose = createServerFn({ method: "POST" })
       console.error("[Garmin] revogação:", e instanceof Error ? e.message : "erro desconhecido");
       throw new Response("Não foi possível revogar a autorização. Tente novamente.", {
         status: 503,
+      });
+    }
+  });
+
+// ── sendWorkoutToGarmin ───────────────────────────────────────────────────────
+// O atleta envia um treino da própria planilha para a própria conta Garmin.
+
+const sendSchema = z.object({
+  studentId: z.string().uuid(),
+  date: z.string().date(),
+  workout: garminWorkoutInput,
+});
+
+export const sendWorkoutToGarmin = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => sendSchema.parse(input))
+  .handler(async ({ data, context }) => {
+    const { userId } = context;
+    if (!isGarminEnabledFor(userId, process.env.GARMIN_TEST_USER_IDS))
+      throw new Response(GARMIN_UNAVAILABLE_MESSAGE, { status: 403 });
+    // Treinador não envia por aqui: falta a autorização do atleta à assessoria.
+    const student = await getOwnStudent(userId);
+    if (student?.id !== data.studentId)
+      throw new Response("Só o próprio atleta pode enviar treinos para o Garmin.", { status: 403 });
+    if (data.date < todayInBrazil())
+      throw new Response("Escolha a data de hoje ou uma data futura.", { status: 400 });
+
+    try {
+      await sendGarminWorkout(await garminDeps(), userId, toGarminWorkout(data.workout), data.date);
+      return { sent: true as const };
+    } catch (e) {
+      console.error("[Garmin] envio:", e instanceof Error ? e.message : "erro desconhecido");
+      if (e instanceof GarminNotAllowedError)
+        throw new Response("Autorize o envio de treinos em Minha conta para continuar.", {
+          status: 403,
+        });
+      if (e instanceof GarminEndedError)
+        throw new Response("Sua conexão com a Garmin terminou. Conecte de novo em Minha conta.", {
+          status: 409,
+        });
+      // Sem resposta: o treino pode ter chegado. Reenviar às cegas duplicaria.
+      if (e instanceof GarminApiError && e.status === null)
+        throw new Response(
+          "A Garmin não confirmou o envio. Veja no Garmin Connect se o treino chegou antes de tentar de novo.",
+          { status: 502 },
+        );
+      throw new Response("A Garmin não aceitou o treino. Tente novamente mais tarde.", {
+        status: 502,
       });
     }
   });

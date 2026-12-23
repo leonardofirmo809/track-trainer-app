@@ -2,6 +2,7 @@
 // (developerportal.garmin.com). O guia não define códigos de erro; por isso só
 // o "invalid_grant" padrão do OAuth (RFC 6749) é lido como token recusado.
 import type { GarminKeyring } from "./garmin-crypto.server.ts";
+import type { GarminWorkout } from "./garmin-workout.ts";
 
 const TOKEN_URL = "https://connectapi.garmin.com/di-oauth2-service/oauth/token";
 const USER_URL = "https://apis.garmin.com/wellness-api/rest/user";
@@ -109,6 +110,53 @@ export async function getGarminPermissions(fetch: GarminFetch, access: string): 
 
 export async function deleteGarminRegistration(fetch: GarminFetch, access: string): Promise<void> {
   await call(fetch, "registration", `${USER_URL}/registration`, {
+    method: "DELETE",
+    headers: bearer(access),
+  });
+}
+
+// ── Training API (training-api-workouts.json) ─────────────────────────────────
+// A CONFIRMAR antes de produção: o arquivo dá o servidor ".../training-api/workout"
+// e os caminhos "/workout" e "/schedule". Juntar ao pé da letra repetiria
+// "workout"; aqui o trecho repetido do servidor foi tratado como o próprio caminho.
+export const GARMIN_WORKOUT_URL = "https://apis.garmin.com/training-api/workout";
+export const GARMIN_SCHEDULE_URL = "https://apis.garmin.com/training-api/schedule";
+
+const sendJson = (access: string, body: unknown): RequestInit => ({
+  method: "POST",
+  headers: { ...bearer(access), "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+const isId = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v);
+
+export async function createGarminWorkout(
+  fetch: GarminFetch,
+  access: string,
+  workout: GarminWorkout,
+): Promise<number> {
+  const res = await call(fetch, "workout", GARMIN_WORKOUT_URL, sendJson(access, workout));
+  const body = (await res.json().catch(() => null)) as { workoutId?: unknown } | null;
+  if (!isId(body?.workoutId)) throw new GarminApiError("workout", null);
+  return body.workoutId;
+}
+
+/** `date` em AAAA-MM-DD. */
+export async function scheduleGarminWorkout(
+  fetch: GarminFetch,
+  access: string,
+  workoutId: number,
+  date: string,
+): Promise<void> {
+  await call(fetch, "schedule", GARMIN_SCHEDULE_URL, sendJson(access, { workoutId, date }));
+}
+
+export async function deleteGarminWorkout(
+  fetch: GarminFetch,
+  access: string,
+  workoutId: number,
+): Promise<void> {
+  await call(fetch, "workout", `${GARMIN_WORKOUT_URL}/${workoutId}`, {
     method: "DELETE",
     headers: bearer(access),
   });

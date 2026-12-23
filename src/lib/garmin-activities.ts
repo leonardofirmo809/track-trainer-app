@@ -4,6 +4,7 @@
 // descreve o envelope do aviso; por isso a corrida é reconhecida pelos próprios
 // campos, em qualquer nível, e o resto do corpo é ignorado.
 import { planDateFor } from "./garmin-workout.ts";
+import { movedDate, type PlanMove } from "./plan-moves.ts";
 
 export type GarminRun = {
   garminUserId: string;
@@ -79,7 +80,13 @@ export type CompletedRun = {
   avgHeartRate: number | null;
   manual: boolean;
 };
-export type PlannedRun = { type: string; minutes: number | null; meters: number | null };
+export type PlannedRun = {
+  type: string;
+  minutes: number | null;
+  meters: number | null;
+  /** Data original de um treino adiantado. */
+  from?: string;
+};
 export type RunDay = { date: string; planned: PlannedRun | null; runs: CompletedRun[] };
 
 /**
@@ -89,11 +96,17 @@ export type RunDay = { date: string; planned: PlannedRun | null; runs: Completed
 export function runDays(
   weeks: {
     weekNum: number;
-    sessions: { dayCode: string; workoutType: string; planned?: Omit<PlannedRun, "type"> | null }[];
+    sessions: {
+      dayCode: string;
+      workoutType: string;
+      workout?: { code?: string };
+      planned?: { minutes: number | null; meters: number | null } | null;
+    }[];
   }[],
   runs: CompletedRun[],
   planStart: string | null,
   today: string,
+  moves: PlanMove[] = [],
 ): RunDay[] {
   const days = new Map<string, RunDay>();
   const dayOf = (date: string) => {
@@ -108,12 +121,14 @@ export function runDays(
         : new Date(planStart).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
     for (const w of weeks)
       for (const s of w.sessions) {
-        const date = planDateFor({ weekNum: w.weekNum, dayCode: s.dayCode }, planStart, today);
-        if (date <= today && date >= firstDay)
+        const from = planDateFor({ weekNum: w.weekNum, dayCode: s.dayCode }, planStart, today);
+        const date = movedDate(moves, from, s.workout?.code);
+        if (date <= today && from >= firstDay)
           dayOf(date).planned = {
             type: s.workoutType,
             minutes: s.planned?.minutes ?? null,
             meters: s.planned?.meters ?? null,
+            ...(from === date ? {} : { from }),
           };
       }
   }

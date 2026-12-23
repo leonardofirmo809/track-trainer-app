@@ -154,6 +154,31 @@ export async function scheduleGarminWorkout(
   await call(fetch, "schedule", GARMIN_SCHEDULE_URL, sendJson(access, { workoutId, date }));
 }
 
+/** Muda o dia de um treino já agendado. Sem agendamento na data antiga, cria um. */
+export async function rescheduleGarminWorkout(
+  fetch: GarminFetch,
+  access: string,
+  workoutId: number,
+  date: string,
+  newDate: string,
+): Promise<void> {
+  const query = new URLSearchParams({ startDate: date, endDate: date });
+  const res = await call(fetch, "schedule", `${GARMIN_SCHEDULE_URL}?${query}`, {
+    method: "GET",
+    headers: bearer(access),
+  });
+  const list: unknown = await res.json().catch(() => null);
+  if (!Array.isArray(list)) throw new GarminApiError("schedule", null);
+  const found = (list as { scheduleId?: unknown; workoutId?: unknown }[]).find(
+    (s) => s?.workoutId === workoutId && isId(s.scheduleId),
+  );
+  if (!found) return scheduleGarminWorkout(fetch, access, workoutId, newDate);
+  await call(fetch, "schedule", `${GARMIN_SCHEDULE_URL}/${found.scheduleId}`, {
+    ...sendJson(access, { scheduleId: found.scheduleId, workoutId, date: newDate }),
+    method: "PUT",
+  });
+}
+
 export async function deleteGarminWorkout(
   fetch: GarminFetch,
   access: string,

@@ -8,6 +8,7 @@ import type { TrainingPlanDistance } from "@/lib/training-plan-access";
 import { downloadBlob } from "@/lib/planilha-pdf-theme";
 import type { SavedZone } from "@/lib/planilha-pdf-theme";
 import { GarminSendPanel, useGarminSendInfo } from "@/components/planilha/GarminSendPanel";
+import type { PlanMove } from "@/lib/plan-moves";
 import { CheckCircle2, ChevronLeft, Download, Watch } from "lucide-react";
 
 export type GarminSession = {
@@ -39,6 +40,8 @@ type Props = {
   customized: boolean;
   /** Início do plano: data ou instante ISO. */
   planStart: string | null;
+  /** Treinos adiantados pelo atleta. */
+  moves: PlanMove[];
 };
 
 // Remove accents, lowercase, replace non-alphanumeric with hyphens
@@ -83,7 +86,7 @@ function SessionList({ sessions, onDownload }: {
   );
 }
 
-export function GarminExportDialog({ open, onClose, weeks, studentName, distance, studentId, zones, customized, planStart }: Props) {
+export function GarminExportDialog({ open, onClose, weeks, studentName, distance, studentId, zones, customized, planStart, moves }: Props) {
   const sendInfo = useGarminSendInfo(studentId, open).data;
   const [weekIdx, setWeekIdx] = useState(0);
   const [step, setStep] = useState<Step>("main");
@@ -193,6 +196,7 @@ export function GarminExportDialog({ open, onClose, weeks, studentName, distance
               studentId={studentId}
               zones={zones}
               customized={customized}
+              moves={moves}
             />
             <Button variant="ghost" size="sm" className="w-full" onClick={() => setStep("main")}>
               <ChevronLeft className="mr-1 size-4" /> Voltar

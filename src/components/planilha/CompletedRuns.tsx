@@ -4,6 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import type { GarminWeek } from "@/components/planilha/GarminExportDialog";
 import { runDateLabel, runDays, runKm, runText } from "@/lib/garmin-activities";
 import { getGarminRuns } from "@/lib/garmin.functions";
+import type { PlanMove } from "@/lib/plan-moves";
 
 /** Previsto na planilha e realizado no relógio, lado a lado. */
 export function CompletedRuns({
@@ -11,12 +12,15 @@ export function CompletedRuns({
   weeks,
   planStart,
   customized,
+  moves,
 }: {
   studentId: string;
   weeks: GarminWeek[];
   planStart: string | null;
   /** Editor avançado ativo: a grade desta tela não é a que o atleta segue. */
   customized: boolean;
+  /** Treinos adiantados pelo atleta. */
+  moves: PlanMove[];
 }) {
   const { data } = useQuery({
     queryKey: ["garmin-runs", studentId],
@@ -27,7 +31,9 @@ export function CompletedRuns({
 
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
   const days =
-    data.state === "ready" ? runDays(customized ? [] : weeks, data.runs, planStart, today) : [];
+    data.state === "ready"
+      ? runDays(customized ? [] : weeks, data.runs, planStart, today, moves)
+      : [];
 
   return (
     <Card>
@@ -58,6 +64,7 @@ export function CompletedRuns({
                         day.planned.type,
                         day.planned.minutes ? `${Math.round(day.planned.minutes)} min` : null,
                         day.planned.meters ? runKm(day.planned.meters) : null,
+                        day.planned.from ? `adiantado de ${runDateLabel(day.planned.from)}` : null,
                       ]
                         .filter(Boolean)
                         .join(" · ")

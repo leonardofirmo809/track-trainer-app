@@ -14,6 +14,7 @@ import {
   planDateFor,
   toGarminWorkout,
 } from "@/lib/garmin-workout";
+import { movedDate, type PlanMove } from "@/lib/plan-moves";
 import type { TrainingPlanDistance } from "@/lib/training-plan-access";
 import type { SavedZone } from "@/lib/planilha-pdf-theme";
 
@@ -39,6 +40,7 @@ export function GarminSendPanel({
   studentId,
   zones,
   customized,
+  moves,
 }: {
   info: SendInfo;
   distance: TrainingPlanDistance;
@@ -49,6 +51,7 @@ export function GarminSendPanel({
   studentId: string;
   zones: SavedZone[] | null;
   customized: boolean;
+  moves: PlanMove[];
 }) {
   const [dates, setDates] = useState<Record<string, string>>({});
   const qc = useQueryClient();
@@ -88,11 +91,17 @@ export function GarminSendPanel({
 
   const today = getToday();
   const start = planStart ?? today;
+  const dateOf = (weekNum: number, session: GarminSession) =>
+    movedDate(
+      moves,
+      planDateFor({ weekNum, dayCode: session.dayCode }, start, today),
+      session.workout.code,
+    );
   const upcoming = weeks
     .flatMap((w) =>
       w.sessions.map((session) => ({
         session,
-        date: planDateFor({ weekNum: w.weekNum, dayCode: session.dayCode }, start, today),
+        date: dateOf(w.weekNum, session),
       })),
     )
     .filter(({ date }) => date >= today)
@@ -163,11 +172,7 @@ export function GarminSendPanel({
       <p className="text-sm text-muted-foreground">Ou envie um treino desta semana:</p>
       {week?.sessions.map((session) => {
         const id = `${week.weekNum}-${session.sessionIdx}`;
-        const planned = planDateFor(
-          { weekNum: week.weekNum, dayCode: session.dayCode },
-          start,
-          today,
-        );
+        const planned = dateOf(week.weekNum, session);
         const date =
           dates[id] ?? (planned >= today ? planned : nextDateFor(session.dayCode, today));
         const status = statusOf(session, date);

@@ -15,6 +15,7 @@ import {
   toGarminWorkout,
 } from "../../src/lib/garmin-workout.ts";
 import {
+  moveSentGarminWorkout,
   sendGarminWorkout,
   sendGarminWorkoutOnce,
   type GarminSendStatus,
@@ -400,6 +401,18 @@ function memorySends() {
       row.status = r.status;
       if (r.status === "sent") row.id = r.workoutId;
     },
+    async find(s: { date: string; key: string }) {
+      const row = rows.get(`${s.date}|${s.key}`);
+      return row ? { status: row.status, workoutId: row.id } : null;
+    },
+    async move(s: { date: string; key: string }, date: string) {
+      if (rows.has(`${date}|${s.key}`)) throw new Error("duplicado");
+      rows.set(`${date}|${s.key}`, rows.get(`${s.date}|${s.key}`)!);
+      rows.delete(`${s.date}|${s.key}`);
+    },
+    async remove(s: { date: string; key: string }) {
+      rows.delete(`${s.date}|${s.key}`);
+    },
   };
 }
 
@@ -440,4 +453,53 @@ test("send once: a refusal can be retried, a missing answer only on request", as
   deps.fetch = answer;
   assert.equal(await sendGarminWorkoutOnce(deps, send, workout), "unconfirmed");
   assert.equal(await sendGarminWorkoutOnce(deps, { ...send, force: true }, workout), "sent");
+});
+
+test("move day: the scheduled workout changes date without a copy left behind", async () => {
+  const t = await setup();
+  const deps = { ...t.deps, sends: memorySends() };
+  const send = { userId: "a", date: "2026-12-25", key: "10km:T1", sentBy: "a", force: false };
+  assert.equal(await moveSentGarminWorkout(deps, send, "2026-12-24"), "none");
+  assert.equal(t.calls.length, 0);
+  await sendGarminWorkoutOnce(deps, send, toGarminWorkout(input));
+  t.calls.length = 0;
+  const answer = deps.fetch;
+  const list = `${GARMIN_SCHEDULE_URL}?startDate=2026-12-25&endDate=2026-12-25`;
+  deps.fetch = async (url, init) => {
+    const other = await answer(url, init);
+    if (url === list)
+      return Response.json([
+        { scheduleId: 8, workoutId: 1, date: "2026-12-25" },
+        { scheduleId: 9, workoutId: 77, date: "2026-12-25" },
+      ]);
+    return init.method === "PUT" ? new Response(null, { status: 204 }) : other;
+  };
+  assert.equal(await moveSentGarminWorkout(deps, send, "2026-12-24"), "moved");
+  assert.deepEqual(t.calls, [
+    { route: `GET ${list}`, body: null },
+    {
+      route: `PUT ${GARMIN_SCHEDULE_URL}/9`,
+      body: { scheduleId: 9, workoutId: 77, date: "2026-12-24" },
+    },
+  ]);
+  assert.deepEqual([...deps.sends.rows.keys()], ["2026-12-24|10km:T1"]);
+});
+
+test("move day: when Garmin refuses, the old workout leaves the calendar", async () => {
+  const t = await setup();
+  const deps = { ...t.deps, sends: memorySends() };
+  const send = { userId: "a", date: "2026-12-25", key: "10km:T1", sentBy: "a", force: false };
+  await sendGarminWorkoutOnce(deps, send, toGarminWorkout(input));
+  const answer = deps.fetch;
+  deps.fetch = async () => {
+    throw new Error("sem rede");
+  };
+  assert.equal(await moveSentGarminWorkout(deps, send, "2026-12-24"), "kept");
+  assert.equal(deps.sends.rows.size, 1);
+  deps.fetch = answer;
+  t.control.scheduleStatus = 500;
+  t.calls.length = 0;
+  assert.equal(await moveSentGarminWorkout(deps, send, "2026-12-24"), "resend");
+  assert.equal(t.calls.at(-1)?.route, `DELETE ${GARMIN_WORKOUT_URL}/77`);
+  assert.equal(deps.sends.rows.size, 0);
 });

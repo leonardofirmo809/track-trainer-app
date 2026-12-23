@@ -3,6 +3,7 @@ import {
   GarminApiError,
   createGarminWorkout,
   deleteGarminWorkout,
+  rescheduleGarminWorkout,
   scheduleGarminWorkout,
 } from "./garmin-api.server.ts";
 import { withGarminSync, type GarminSessionDeps } from "./garmin-session.server.ts";
@@ -20,6 +21,10 @@ export type GarminSendStore = {
     send: GarminSendKey,
     result: { status: "sent"; workoutId: number } | { status: "unconfirmed" | "failed" },
   ): Promise<void>;
+  find(send: GarminSendKey): Promise<{ status: GarminSendStatus; workoutId: number | null } | null>;
+  /** Falha se já houver um envio do mesmo treino na data nova. */
+  move(send: GarminSendKey, date: string): Promise<void>;
+  remove(send: GarminSendKey): Promise<void>;
 };
 
 // Duas passagens pela porta de sincronização, de propósito: se o token for
@@ -80,4 +85,40 @@ export async function sendGarminWorkoutOnce(
   await deps.sends.finish(send, { status: "sent", workoutId });
   if (claim.previousId !== null) await removeWorkout(deps, send.userId, claim.previousId);
   return "sent";
+}
+
+/**
+ * none = não estava na Garmin; moved = mudou de dia; resend = saiu de lá e precisa
+ * ser enviado de novo; kept = pode ter ficado na data antiga.
+ */
+export type GarminMoveResult = "none" | "moved" | "resend" | "kept";
+
+/** Leva para outro dia um treino já enviado, sem deixar cópia na data antiga. */
+export async function moveSentGarminWorkout(
+  deps: GarminSessionDeps & { sends: GarminSendStore },
+  send: GarminSendKey,
+  newDate: string,
+): Promise<GarminMoveResult> {
+  const sent = await deps.sends.find(send);
+  if (!sent || sent.status === "failed") return "none";
+  const { workoutId } = sent;
+  if (sent.status !== "sent" || workoutId === null) return "kept";
+  try {
+    await withGarminSync(deps, send.userId, "workouts", (access) =>
+      rescheduleGarminWorkout(deps.fetch, access, workoutId, send.date, newDate),
+    );
+    await deps.sends.move(send, newDate);
+    return "moved";
+  } catch (e) {
+    console.error("[Garmin] mudança de dia:", e instanceof Error ? e.message : "erro");
+  }
+  try {
+    await withGarminSync(deps, send.userId, "workouts", (access) =>
+      deleteGarminWorkout(deps.fetch, access, workoutId),
+    );
+    await deps.sends.remove(send);
+    return "resend";
+  } catch {
+    return "kept";
+  }
 }

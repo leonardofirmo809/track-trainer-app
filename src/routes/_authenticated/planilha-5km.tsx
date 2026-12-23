@@ -18,6 +18,8 @@ import { Home, ChevronRight, Save, Settings2, AlertTriangle, Download, Clock, Ro
 import { useCoachBranding } from "@/lib/use-coach-branding";
 import { generatePlanilha5kmPdf, downloadBlob } from "@/lib/planilha-5km-pdf";
 import { CompletedRuns } from "@/components/planilha/CompletedRuns";
+import { MovedWorkoutsNote } from "@/components/planilha/AdvanceWorkout";
+import { planMoves } from "@/lib/plan-moves";
 import { GarminExportDialog, type GarminWeek, type GarminSession } from "@/components/planilha/GarminExportDialog";
 import { getStats, formatHm, formatKm, formatKm2, formatHms } from "@/lib/planilha-5km-volumes";
 import { computeWorkoutTotals, computePhaseTotals, type PhaseTotals } from "@/lib/planilha-5km-zone-distribution";
@@ -193,6 +195,8 @@ function Planilha5kmPage() {
     () => getActivePlanSource(dataQuery.data?.plan?.payload),
     [dataQuery.data?.plan?.payload],
   );
+
+  const moves = planMoves(dataQuery.data?.plan?.payload, "5km");
 
   const garminWeeks = useMemo((): GarminWeek[] => {
     if (!weeks) return [];
@@ -486,6 +490,7 @@ function Planilha5kmPage() {
                 onCleared={() => dataQuery.refetch()}
               />
             )}
+            {!pastPhase && <MovedWorkoutsNote moves={moves} />}
             {dataQuery.data?.plan && (
               <PlanPhaseRelease
                 isAthlete={own.self}
@@ -526,6 +531,7 @@ function Planilha5kmPage() {
           studentId={studentId}
           weeks={garminWeeks}
           customized={activeSource === "advanced"}
+          moves={moves}
           planStart={pdfStartDate ?? (dataQuery.data?.plan as { start_date?: string | null } | null)?.start_date ?? dataQuery.data?.plan?.created_at ?? null}
         />
       )}
@@ -551,6 +557,7 @@ function Planilha5kmPage() {
         studentId={studentId}
         zones={zones}
         customized={activeSource === "advanced"}
+        moves={moves}
         planStart={pdfStartDate ?? (dataQuery.data?.plan as { start_date?: string | null } | null)?.start_date ?? dataQuery.data?.plan?.created_at ?? null}
       />
 

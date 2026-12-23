@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { GarminSealedTokens, GarminStore } from "./garmin-oauth.server.ts";
 import type { GarminLiveConnection, GarminSessionStore } from "./garmin-session.server.ts";
 import type { GarminWebhookDeps } from "./garmin-webhook.server.ts";
-import type { GarminSendStore } from "./garmin-workout-send.server.ts";
+import type { GarminSendStatus, GarminSendStore } from "./garmin-workout-send.server.ts";
 import { GARMIN_CONSENT_VERSION, type GarminPurpose } from "./garmin-consent.ts";
 
 // As tabelas garmin_* ainda não estão nos tipos gerados do Supabase.
@@ -299,6 +299,36 @@ export function createGarminSendStore(db: Db): GarminSendStore {
         .eq("workout_date", s.date)
         .eq("workout_key", s.key);
       check("registrar envio", error);
+    },
+    async find(s) {
+      const { data, error } = await db
+        .from("garmin_workout_sends")
+        .select("status, garmin_workout_id")
+        .eq("user_id", s.userId)
+        .eq("workout_date", s.date)
+        .eq("workout_key", s.key)
+        .maybeSingle();
+      check("ler envio", error);
+      const row = data as { status: GarminSendStatus; garmin_workout_id: number | null } | null;
+      return row && { status: row.status, workoutId: row.garmin_workout_id };
+    },
+    async move(s, date) {
+      const { error } = await db
+        .from("garmin_workout_sends")
+        .update({ workout_date: date, updated_at: new Date().toISOString() })
+        .eq("user_id", s.userId)
+        .eq("workout_date", s.date)
+        .eq("workout_key", s.key);
+      check("mudar envio de dia", error);
+    },
+    async remove(s) {
+      const { error } = await db
+        .from("garmin_workout_sends")
+        .delete()
+        .eq("user_id", s.userId)
+        .eq("workout_date", s.date)
+        .eq("workout_key", s.key);
+      check("apagar envio", error);
     },
   };
 }

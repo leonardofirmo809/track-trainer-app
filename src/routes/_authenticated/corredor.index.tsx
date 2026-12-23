@@ -10,6 +10,8 @@ import {
   Lock,
 } from "lucide-react";
 import { planCount } from "@/lib/plan-phase-release";
+import { AdvanceWorkout } from "@/components/planilha/AdvanceWorkout";
+import type { TrainingPlanDistance } from "@/lib/training-plan-access";
 import { GarminHint } from "@/components/integracoes/GarminHint";
 import { CoachedNotice } from "@/components/planilha/CoachedNotice";
 import { getRunnerOverview } from "@/lib/runner.functions";
@@ -143,7 +145,7 @@ function RunnerHome() {
           </CardContent>
         </Card>
       ) : today.todaySession ? (
-        <TodayCard session={today.todaySession} date={today.todayDate} planUrl={planUrl!} zones={zones} />
+        <TodayCard session={today.todaySession} movedFrom={today.todayMovedFrom} date={today.todayDate} planUrl={planUrl!} zones={zones} />
       ) : (
         <RestDayCard date={today.todayDate} planUrl={planUrl!} />
       )}
@@ -198,6 +200,17 @@ function RunnerHome() {
             {today.nextSession.session.name}
           </span>
         </div>
+      )}
+
+      {today?.hasPlan && activePlan && overviewQ.data?.student && !isPlanExpired && (
+        <AdvanceWorkout
+          studentId={overviewQ.data.student.id}
+          planType={activePlan.plan_type as TrainingPlanDistance}
+          payload={activePlan.payload}
+          start={activePlan.start_date ?? activePlan.created_at}
+          weeks={today.weeks}
+          coached={coached}
+        />
       )}
 
       {/* Cards secundários */}
@@ -291,8 +304,9 @@ function RunnerHome() {
 }
 
 function TodayCard({
-  session, date, planUrl, zones,
+  session, movedFrom, date, planUrl, zones,
 }: {
+  movedFrom: string | null;
   session: import("@/lib/training-session-types").TrainingSession;
   date: Date;
   planUrl: string;
@@ -311,7 +325,7 @@ function TodayCard({
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="min-w-0">
-            <p className="text-xs uppercase tracking-wider text-muted-foreground">Treino de hoje · {dayLabel}</p>
+            <p className="text-xs uppercase tracking-wider text-muted-foreground">Treino de hoje · {dayLabel}{movedFrom && ` · adiantado de ${formatBrDate(movedFrom).slice(0, 5)}`}</p>
             <CardTitle className="text-xl sm:text-2xl mt-1">{session.name}</CardTitle>
             <p className="text-xs text-muted-foreground mt-1">
               {SESSION_TYPE_LABELS[session.type]} · <span className="font-mono">{session.code}</span>

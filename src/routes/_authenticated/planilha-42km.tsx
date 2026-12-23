@@ -18,6 +18,8 @@ import { Home, ChevronRight, Save, Settings2, AlertTriangle, Download, Clock, Ro
 import { useCoachBranding } from "@/lib/use-coach-branding";
 import { generatePlanilha42kmPdf, downloadBlob } from "@/lib/planilha-42km-pdf";
 import { CompletedRuns } from "@/components/planilha/CompletedRuns";
+import { MovedWorkoutsNote } from "@/components/planilha/AdvanceWorkout";
+import { planMoves } from "@/lib/plan-moves";
 import { GarminExportDialog, type GarminWeek, type GarminSession } from "@/components/planilha/GarminExportDialog";
 import { makeStatsLookup42km, formatKm, formatKm2, formatHms } from "@/lib/planilha-42km-stats";
 import { computeWorkoutTotals, computePhaseTotals, type PhaseTotals } from "@/lib/planilha-5km-zone-distribution";
@@ -195,6 +197,8 @@ function Planilha42kmPage() {
   // aluno, ela continua totalmente visível/editável independente do plano
   // da empresa (ver training-plan-access.ts).
   const isLocked = !!dataQuery.data && !dataQuery.data.plan && !dataQuery.data.canCreate;
+
+  const moves = planMoves(dataQuery.data?.plan?.payload, "42km");
 
   const garminWeeks = useMemo((): GarminWeek[] => {
     if (!weeks) return [];
@@ -481,6 +485,7 @@ function Planilha42kmPage() {
                 onCleared={() => dataQuery.refetch()}
               />
             )}
+            {!pastPhase && <MovedWorkoutsNote moves={moves} />}
             {dataQuery.data?.plan && (
               <PlanPhaseRelease
                 isAthlete={own.self}
@@ -531,6 +536,7 @@ function Planilha42kmPage() {
           studentId={studentId}
           weeks={garminWeeks}
           customized={activeSource === "advanced"}
+          moves={moves}
           planStart={pdfStartDate ?? (dataQuery.data?.plan as { start_date?: string | null } | null)?.start_date ?? dataQuery.data?.plan?.created_at ?? null}
         />
       )}
@@ -556,6 +562,7 @@ function Planilha42kmPage() {
         studentId={studentId}
         zones={zones}
         customized={activeSource === "advanced"}
+        moves={moves}
         planStart={pdfStartDate ?? (dataQuery.data?.plan as { start_date?: string | null } | null)?.start_date ?? dataQuery.data?.plan?.created_at ?? null}
       />
 

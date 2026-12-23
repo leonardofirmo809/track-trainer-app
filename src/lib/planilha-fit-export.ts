@@ -17,6 +17,7 @@ type Intervals   = { kind: "intervals"; reps: number;  on: SingleItem; off: Sing
 type TestItem    = { kind: "test";      meters: number; label: string };
 
 export type WorkoutForFit = {
+  code?:     string;
   type:      string;
   sections:  { name: string; items: (SingleItem | Intervals | TestItem)[] }[];
   note?:     string;

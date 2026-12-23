@@ -7,6 +7,8 @@ import { DistanceSelector } from "@/components/planilha/distance-selector";
 import { StudentPicker } from "@/components/planilha/student-picker";
 import { OwnPlanNotice } from "@/components/planilha/OwnPlanNotice";
 import { useOwnStudent } from "@/lib/use-own-student";
+import { planCount, releasedPhase } from "@/lib/plan-phase-release";
+import { PlanPhaseRelease, PlanPhaseTabs } from "@/components/planilha/PlanPhases";
 import { applyOverrides, getManualDayMap, getOverridesFromPayload, type WorkoutOverrides } from "@/lib/workout-overrides";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -147,6 +149,14 @@ function Planilha5kmPage() {
     ? `Sugestão para Nível ${level}: ${suggestedCount} dias. Você pode escolher quantos quiser — ajuste a alocação dos treinos no Ajustar modelo.`
     : null;
 
+  const readOnly = dataQuery.data?.canEdit === false;
+  // O atleta vê um plano por vez: até o atual. A equipe vê todos.
+  const released = own.self
+    ? (releasedPhase(dataQuery.data?.plan?.payload, "5km") as 1 | 2 | 3 | 4)
+    : (planCount("5km") as 1 | 2 | 3 | 4);
+  // Rever um plano já concluído: as datas da planilha são as do plano atual.
+  const pastPhase = own.self && phase !== released;
+
   // Resumo de todas as fases (blocos de 4 semanas)
   const allPhasesBlocks = useMemo((): PhaseBlock[] | null => {
     if (!applied) return null;
@@ -206,14 +216,13 @@ function Planilha5kmPage() {
     }).filter((wk) => wk.sessions.length > 0);
   }, [weeks, level, phase]);
 
-  const readOnly = dataQuery.data?.canEdit === false;
 
   async function persistConfig(opts: { phase?: 1 | 2 | 3 | 4 } = {}) {
     if (!studentId) return false;
     setSaving(true);
     try {
       await saveFn({ data: {
-        studentId, level, daysPerWeek: weekDays.length, weekDays, currentPhase: opts.phase ?? phase,
+        studentId, level, daysPerWeek: weekDays.length, weekDays, currentPhase: opts.phase ?? (own.self ? released : phase),
         endDate: pendingEndDate ?? undefined,
       }});
       qc.invalidateQueries({ queryKey: ["planilha-5km", studentId] });
@@ -237,8 +246,8 @@ function Planilha5kmPage() {
 
   function changePhase(p: 1 | 2 | 3 | 4) {
     setPhase(p);
-    // Atleta com treinador só navega entre as fases, sem salvar.
-    if (applied && !readOnly) void persistConfig({ phase: p });
+    // Só a equipe muda o plano atual por aqui; o atleta apenas navega.
+    if (applied && !readOnly && !own.self) void persistConfig({ phase: p });
   }
 
   async function handleExportPdf() {
@@ -462,10 +471,10 @@ function Planilha5kmPage() {
                   onChange={setPdfStartDate}
                 />
               </fieldset>
-              <Button onClick={handleExportPdf} disabled={exporting} size="sm">
+              <Button onClick={handleExportPdf} disabled={exporting || pastPhase} size="sm">
                 <Download /> {exporting ? "Gerando…" : "Exportar PDF"}
               </Button>
-              <Button onClick={() => setGarminOpen(true)} disabled={!weeks || garminWeeks.length === 0} size="sm" variant="outline">
+              <Button onClick={() => setGarminOpen(true)} disabled={!weeks || garminWeeks.length === 0 || pastPhase} size="sm" variant="outline">
                 <Download /> Garmin (.FIT)
               </Button>
             </div>
@@ -477,12 +486,19 @@ function Planilha5kmPage() {
                 onCleared={() => dataQuery.refetch()}
               />
             )}
+            {dataQuery.data?.plan && (
+              <PlanPhaseRelease
+                isAthlete={own.self}
+                coached={readOnly}
+                studentId={studentId}
+                planType="5km"
+                phase={phase}
+                released={released}
+                count={planCount("5km")}
+              />
+            )}
             <Tabs value={String(phase)} onValueChange={(v) => changePhase(Number(v) as 1 | 2 | 3 | 4)}>
-              <TabsList>
-                {[1, 2, 3, 4].map((p) => (
-                  <TabsTrigger key={p} value={String(p)}>Fase {p}</TabsTrigger>
-                ))}
-              </TabsList>
+              <PlanPhaseTabs count={planCount("5km")} released={released} />
               {[1, 2, 3, 4].map((p) => (
                 <TabsContent key={p} value={String(p)} className="space-y-6">
                   <div>
@@ -505,7 +521,7 @@ function Planilha5kmPage() {
         </Card>
       )}
 
-      {applied && weeks && (
+      {applied && weeks && !pastPhase && (
         <CompletedRuns
           studentId={studentId}
           weeks={garminWeeks}
@@ -521,7 +537,7 @@ function Planilha5kmPage() {
             <CardTitle className="text-base">Resumo por bloco de 4 semanas</CardTitle>
           </CardHeader>
           <CardContent>
-            <PlanAllPhasesSummary blocks={allPhasesBlocks} />
+            <PlanAllPhasesSummary blocks={allPhasesBlocks.filter((b) => b.phaseNum <= released)} />
           </CardContent>
         </Card>
       )}
@@ -568,7 +584,7 @@ function Planilha5kmPage() {
           planId={dataQuery.data.plan.id}
           initialOverrides={overrides}
           onSaved={(ov) => { setOverrides(ov); dataQuery.refetch(); }}
-          phases={[1, 2, 3, 4]}
+          phases={([1, 2, 3, 4] as const).filter((p) => p <= released)}
           initialPhase={phase}
           phaseLabels={PHASE_LABELS}
           getRawPhaseWeeks={(p) => WORKOUTS[level][p as 1|2|3|4] as unknown as Workout[][]}

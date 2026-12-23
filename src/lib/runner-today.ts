@@ -1,6 +1,7 @@
 import type { DayOfWeek, TrainingSession, WeekPlan } from "./training-session-types";
 import { DAYS_OF_WEEK } from "./training-session-types";
 import { planAnchorMonday } from "./plan-anchor";
+import { releasedPhase } from "./plan-phase-release";
 import { planPayloadToWeeks } from "./plan-to-weeks";
 
 export type RunnerWeekChip = {
@@ -14,7 +15,7 @@ export type RunnerWeekChip = {
 export type RunnerTodaySnapshot = {
   todayDate: Date;
   todayDayKey: DayOfWeek;
-  phase: number;             // 1..4 (currentPhase)
+  phase: number;             // plano atual (currentPhase)
   weekNumber: number;        // 1..4 within phase
   todaySession: TrainingSession | null;
   nextSession: { dayKey: DayOfWeek; date: Date; session: TrainingSession } | null;
@@ -46,11 +47,7 @@ export function buildRunnerToday(
   const today = startOfDay(new Date());
   const todayKey = JS_DAY_TO_KEY[today.getDay()];
 
-  const p = (payload && typeof payload === "object" ? payload : {}) as Record<string, unknown>;
-  const currentPhase = (() => {
-    const v = p.currentPhase;
-    return typeof v === "number" && v >= 1 && v <= 4 ? v : 1;
-  })();
+  const currentPhase = releasedPhase(payload, planType);
 
   const weeks = planPayloadToWeeks(payload, 4, planType);
   const hasPlan = weeks.some((w) => Object.values(w.days).some(Boolean));
@@ -81,7 +78,8 @@ export function buildRunnerToday(
     };
   });
 
-  const todaySession = currentWeek?.days[todayKey] ?? null;
+  // Plano que só começa na próxima segunda: até lá não há treino do dia.
+  const todaySession = today < anchor ? null : (currentWeek?.days[todayKey] ?? null);
 
   // Find next session strictly after today across remaining weeks (up to 14 days ahead)
   let nextSession: RunnerTodaySnapshot["nextSession"] = null;

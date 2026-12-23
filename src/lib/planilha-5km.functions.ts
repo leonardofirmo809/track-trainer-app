@@ -8,7 +8,9 @@ import {
   canEditStudentPlan,
   assertCanCreateTrainingPlan,
   canUserCreateTrainingPlan,
+  isOwnPlanAthlete,
 } from "@/lib/company-permissions.server";
+import { phaseToSave } from "@/lib/plan-phase-release";
 import { getPlanTest } from "@/lib/plan-test.server";
 
 const DAY = z.enum(["SEG", "TER", "QUA", "QUI", "SEX", "SAB", "DOM"]);
@@ -78,7 +80,12 @@ export const savePlanilha5kmConfig = createServerFn({ method: "POST" })
       level: data.level,
       daysPerWeek: data.daysPerWeek,
       weekDays: data.weekDays,
-      currentPhase: data.currentPhase,
+      currentPhase: phaseToSave({
+        isAthlete: await isOwnPlanAthlete(student, userId),
+        payload: existing?.[0]?.payload,
+        planType: "5km",
+        requested: data.currentPhase,
+      }),
     };
 
     if (existing?.[0]) {

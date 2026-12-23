@@ -76,6 +76,24 @@ export async function canEditStudentPlan(
   }
 }
 
+/**
+ * O atleta mexendo na própria planilha, sem ser também treinador ou admin: não
+ * escolhe o plano atual ao salvar (ver plan-phase-release.ts).
+ */
+export async function isOwnPlanAthlete(
+  student: { user_id: string | null },
+  userId: string,
+): Promise<boolean> {
+  if (student.user_id !== userId) return false;
+  const { data, error } = await supabaseAdmin
+    .from("user_roles")
+    .select("role")
+    .eq("user_id", userId)
+    .in("role", ["coach", "admin"]);
+  if (error) throw new Response("Erro ao verificar permissões.", { status: 500 });
+  return !data.length;
+}
+
 /** assertCanManageStudentTraining (runner allowed) + the athlete lock above. */
 export async function assertCanEditStudentPlan(studentId: string, userId: string) {
   const student = await assertCanManageStudentTraining(studentId, userId, true);

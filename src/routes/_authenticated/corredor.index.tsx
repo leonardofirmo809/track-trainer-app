@@ -7,7 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
   Calendar, RefreshCw, Trophy, ChevronRight, Layers, Target, Coffee, ArrowRight, AlertCircle,
+  Lock,
 } from "lucide-react";
+import { planCount } from "@/lib/plan-phase-release";
 import { GarminHint } from "@/components/integracoes/GarminHint";
 import { CoachedNotice } from "@/components/planilha/CoachedNotice";
 import { getRunnerOverview } from "@/lib/runner.functions";
@@ -65,6 +67,7 @@ function RunnerHome() {
   const lastTest = overviewQ.data?.lastTest;
   const level = ((activePlan?.payload as { level?: number } | null)?.level) ?? profile?.goal_level ?? 1;
 
+  const plans = planCount(activePlan?.plan_type);
   const today = activePlan
     ? buildRunnerToday(activePlan.payload, activePlan.start_date, activePlan.created_at, activePlan.plan_type)
     : null;
@@ -150,7 +153,7 @@ function RunnerHome() {
         <Card>
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between">
-              <CardTitle className="text-base">Esta semana</CardTitle>
+              <CardTitle className="text-base">{today.weekChips[0].date > new Date() ? "Próxima semana" : "Esta semana"}</CardTitle>
               <span className="text-xs text-muted-foreground">
                 Plano {today.phase} · Semana {today.weekNumber} de 4
               </span>
@@ -206,29 +209,38 @@ function RunnerHome() {
               <CardTitle className="text-base flex items-center gap-2">
                 <Layers className="size-4 text-primary" /> Plano atual
               </CardTitle>
-              <CardDescription>Plano {today.phase} de 4 · Semana {today.weekNumber} de 4</CardDescription>
+              <CardDescription>Plano {today.phase} de {plans} · Semana {today.weekNumber} de 4</CardDescription>
             </CardHeader>
             <CardContent>
               <button
                 onClick={() => setShowAllPlans((v) => !v)}
                 className="text-xs text-primary hover:underline"
               >
-                {showAllPlans ? "Esconder" : "Ver os 4 planos"}
+                {showAllPlans ? "Esconder" : "Ver todos os planos"}
               </button>
               {showAllPlans && (
-                <div className="grid grid-cols-4 gap-1.5 mt-3">
-                  {[1, 2, 3, 4].map((p) => (
-                    <Link
+                <div className="flex gap-1.5 mt-3">
+                  {Array.from({ length: plans }, (_, i) => i + 1).map((p) => (
+                    <div
                       key={p}
-                      to={planUrl!}
                       className={cn(
-                        "rounded-md border p-2 text-center",
-                        p === today.phase ? "border-primary bg-primary/5" : "border-border",
+                        "flex-1 rounded-md border p-2 text-center",
+                        p === today.phase && "border-primary bg-primary/5",
+                        p > today.phase && "text-muted-foreground opacity-60",
                       )}
                     >
                       <p className="text-[10px] text-muted-foreground">Plano</p>
                       <p className="text-lg font-display font-bold">{p}</p>
-                    </Link>
+                      <p className="flex h-4 items-center justify-center text-[10px]">
+                        {p < today.phase ? (
+                          "Concluído"
+                        ) : p === today.phase ? (
+                          "Atual"
+                        ) : (
+                          <Lock className="size-3" aria-label="Bloqueado" />
+                        )}
+                      </p>
+                    </div>
                   ))}
                 </div>
               )}

@@ -330,6 +330,29 @@ export function createGarminSendStore(db: Db): GarminSendStore {
         .eq("workout_key", s.key);
       check("apagar envio", error);
     },
+    async listSent(userId, since) {
+      const { data, error } = await db
+        .from("garmin_workout_sends")
+        .select("workout_date, workout_key, garmin_workout_id")
+        .eq("user_id", userId)
+        .eq("status", "sent")
+        .not("garmin_workout_id", "is", null)
+        .gte("workout_date", since);
+      check("listar envios", error);
+      return (
+        data as { workout_date: string; workout_key: string; garmin_workout_id: number }[]
+      ).map((r) => ({ date: r.workout_date, key: r.workout_key, workoutId: r.garmin_workout_id }));
+    },
+    async listAthletes(since) {
+      const { data, error } = await db
+        .from("garmin_workout_sends")
+        .select("user_id")
+        .eq("status", "sent")
+        .gte("workout_date", since)
+        .order("user_id");
+      check("listar atletas com envios", error);
+      return [...new Set((data as { user_id: string }[]).map((r) => r.user_id))];
+    },
   };
 }
 

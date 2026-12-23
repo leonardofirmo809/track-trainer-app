@@ -154,6 +154,31 @@ export async function scheduleGarminWorkout(
   await call(fetch, "schedule", GARMIN_SCHEDULE_URL, sendJson(access, { workoutId, date }));
 }
 
+export type GarminSchedule = { scheduleId: number; workoutId: number; date: string };
+
+/** Treinos agendados entre duas datas (AAAA-MM-DD), inclusive. */
+export async function listGarminSchedules(
+  fetch: GarminFetch,
+  access: string,
+  startDate: string,
+  endDate: string,
+): Promise<GarminSchedule[]> {
+  const query = new URLSearchParams({ startDate, endDate });
+  const res = await call(fetch, "schedule", `${GARMIN_SCHEDULE_URL}?${query}`, {
+    method: "GET",
+    headers: bearer(access),
+  });
+  const list: unknown = await res.json().catch(() => null);
+  if (!Array.isArray(list)) throw new GarminApiError("schedule", null);
+  return (list as Partial<GarminSchedule>[]).filter(
+    (s): s is GarminSchedule =>
+      isId(s?.scheduleId) &&
+      isId(s.workoutId) &&
+      typeof s.date === "string" &&
+      /^\d{4}-\d{2}-\d{2}$/.test(s.date),
+  );
+}
+
 /** Muda o dia de um treino já agendado. Sem agendamento na data antiga, cria um. */
 export async function rescheduleGarminWorkout(
   fetch: GarminFetch,
@@ -162,16 +187,8 @@ export async function rescheduleGarminWorkout(
   date: string,
   newDate: string,
 ): Promise<void> {
-  const query = new URLSearchParams({ startDate: date, endDate: date });
-  const res = await call(fetch, "schedule", `${GARMIN_SCHEDULE_URL}?${query}`, {
-    method: "GET",
-    headers: bearer(access),
-  });
-  const list: unknown = await res.json().catch(() => null);
-  if (!Array.isArray(list)) throw new GarminApiError("schedule", null);
-  const found = (list as { scheduleId?: unknown; workoutId?: unknown }[]).find(
-    (s) => s?.workoutId === workoutId && isId(s.scheduleId),
-  );
+  const list = await listGarminSchedules(fetch, access, date, date);
+  const found = list.find((s) => s.workoutId === workoutId);
   if (!found) return scheduleGarminWorkout(fetch, access, workoutId, newDate);
   await call(fetch, "schedule", `${GARMIN_SCHEDULE_URL}/${found.scheduleId}`, {
     ...sendJson(access, { scheduleId: found.scheduleId, workoutId, date: newDate }),

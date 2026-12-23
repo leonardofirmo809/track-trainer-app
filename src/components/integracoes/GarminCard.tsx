@@ -52,7 +52,8 @@ const PURPOSE_TEXT: Record<Offered, { title: string; description: string }> = {
   },
   workouts: {
     title: "Enviar treinos para o meu Garmin",
-    description: "Os treinos da sua planilha aparecem no seu relógio.",
+    description:
+      "Os treinos da sua planilha aparecem no seu relógio. Se você adiantar um deles no Garmin, a planilha acompanha a data.",
   },
 };
 

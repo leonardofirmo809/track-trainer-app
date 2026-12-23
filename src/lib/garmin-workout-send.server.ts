@@ -3,14 +3,18 @@ import {
   GarminApiError,
   createGarminWorkout,
   deleteGarminWorkout,
+  listGarminSchedules,
   rescheduleGarminWorkout,
   scheduleGarminWorkout,
 } from "./garmin-api.server.ts";
 import { withGarminSync, type GarminSessionDeps } from "./garmin-session.server.ts";
 import { garminWorkoutHash, type GarminWorkout } from "./garmin-workout.ts";
+import type { GarminDayChange } from "./plan-moves.ts";
 
 export type GarminSendStatus = "sending" | "sent" | "unconfirmed" | "failed";
 export type GarminSendKey = { userId: string; date: string; key: string };
+
+export type GarminSentWorkout = { date: string; key: string; workoutId: number };
 
 export type GarminSendStore = {
   /** Atômico: um único chamador por vez recebe claimed = true. */
@@ -25,6 +29,10 @@ export type GarminSendStore = {
   /** Falha se já houver um envio do mesmo treino na data nova. */
   move(send: GarminSendKey, date: string): Promise<void>;
   remove(send: GarminSendKey): Promise<void>;
+  /** Treinos enviados de uma data em diante. */
+  listSent(userId: string, since: string): Promise<GarminSentWorkout[]>;
+  /** Atletas com treinos enviados de uma data em diante, sempre na mesma ordem. */
+  listAthletes(since: string): Promise<string[]>;
 };
 
 // Duas passagens pela porta de sincronização, de propósito: se o token for
@@ -121,4 +129,27 @@ export async function moveSentGarminWorkout(
   } catch {
     return "kept";
   }
+}
+
+/**
+ * Treinos enviados que o atleta mudou de dia no Garmin Connect. Sumiu do
+ * calendário, ou ainda está na data enviada: não é mudança.
+ */
+export async function readGarminDays(
+  deps: GarminSessionDeps & { sends: GarminSendStore },
+  userId: string,
+  today: string,
+): Promise<GarminDayChange[]> {
+  const sent = await deps.sends.listSent(userId, today);
+  if (sent.length === 0) return [];
+  const last = sent.reduce((max, s) => (s.date > max ? s.date : max), today);
+  const schedules = await withGarminSync(deps, userId, "workouts", (access) =>
+    listGarminSchedules(deps.fetch, access, today, last),
+  );
+  return sent.flatMap((s) => {
+    const dates = schedules.filter((g) => g.workoutId === s.workoutId).map((g) => g.date);
+    return dates.length === 1 && dates[0] !== s.date
+      ? [{ date: s.date, key: s.key, newDate: dates[0] }]
+      : [];
+  });
 }

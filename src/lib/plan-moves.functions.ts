@@ -1,4 +1,5 @@
 import { createServerFn } from "@tanstack/react-start";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
@@ -9,10 +10,34 @@ import { isGarminEnabledFor } from "@/lib/garmin-feature";
 import { createGarminSendStore } from "@/lib/garmin-store.server";
 import { garminWorkoutKey } from "@/lib/garmin-workout";
 import { moveSentGarminWorkout, type GarminMoveResult } from "@/lib/garmin-workout-send.server";
-import { moveWorkout, planMoves, todayInBrazil } from "@/lib/plan-moves";
+import {
+  RUN_LOOKBACK_DAYS,
+  addDays,
+  moveWorkout,
+  planMoves,
+  todayInBrazil,
+} from "@/lib/plan-moves";
+import { syncGarminDays } from "@/lib/plan-moves.server";
 import { releasedPhase } from "@/lib/plan-phase-release";
 import { planPayloadToWeeks } from "@/lib/plan-to-weeks";
 import { TRAINING_PLAN_DISTANCES } from "@/lib/training-plan-access";
+
+// As tabelas garmin_* ainda não estão nos tipos gerados do Supabase.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const db = supabaseAdmin as unknown as SupabaseClient<any, any, any>;
+
+/** O próprio atleta, ao abrir o app: traz as datas que ele mudou no Garmin. */
+export const syncMyGarminDays = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    try {
+      return { changed: await syncGarminDays(context.userId) };
+    } catch (e) {
+      // Sem conexão ou permissão, a planilha segue como está.
+      console.error("[Garmin] datas:", e instanceof Error ? e.message : "erro desconhecido");
+      return { changed: false };
+    }
+  });
 
 /** O atleta adianta um treino, com ou sem treinador. `to` igual a `from` desfaz. */
 export const advanceWorkout = createServerFn({ method: "POST" })
@@ -46,6 +71,19 @@ export const advanceWorkout = createServerFn({ method: "POST" })
     if (!plan) throw new Response("Planilha não encontrada.", { status: 404 });
 
     const today = todayInBrazil();
+    // Dia que já passou: só para ligar uma corrida recebida ao treino feito.
+    const past = data.to < today && data.to >= addDays(today, -RUN_LOOKBACK_DAYS);
+    if (past) {
+      const { data: runs, error: runsError } = await db
+        .from("garmin_activities")
+        .select("summary_id")
+        .eq("user_id", userId)
+        .eq("local_date", data.to)
+        .limit(1);
+      if (runsError) throw new Response("Erro ao carregar as corridas.", { status: 500 });
+      if (!runs?.length)
+        throw new Response("Não há corrida registrada nesse dia.", { status: 409 });
+    }
     const moved =
       plan.end_date && plan.end_date < today
         ? null
@@ -56,6 +94,7 @@ export const advanceWorkout = createServerFn({ method: "POST" })
               moves: planMoves(plan.payload, data.planType),
               today,
               phase: releasedPhase(plan.payload, data.planType),
+              ...(past ? { since: data.to } : {}),
             },
             data.from,
             data.to,
@@ -80,13 +119,13 @@ export const advanceWorkout = createServerFn({ method: "POST" })
 
     if (!isGarminEnabledFor(userId, process.env.GARMIN_TEST_USER_IDS)) return { garmin: "none" };
     try {
-      return {
-        garmin: await moveSentGarminWorkout(
-          { ...(await garminDeps()), sends: createGarminSendStore(supabaseAdmin) },
-          { userId, date: moved.date, key: garminWorkoutKey(data.planType, moved.code) },
-          data.to,
-        ),
-      };
+      const garmin = await moveSentGarminWorkout(
+        { ...(await garminDeps()), sends: createGarminSendStore(supabaseAdmin) },
+        { userId, date: moved.date, key: garminWorkoutKey(data.planType, moved.code) },
+        data.to,
+      );
+      // Treino já feito: não há o que enviar de novo.
+      return { garmin: past && garmin === "resend" ? "none" : garmin };
     } catch (e) {
       // No app a mudança já vale; o aviso diz para conferir a Garmin.
       console.error("[Garmin] mudança de dia:", e instanceof Error ? e.message : "erro");

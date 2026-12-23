@@ -9,7 +9,7 @@ export type GarminPurpose = (typeof GARMIN_PURPOSES)[number];
 export const GARMIN_OFFERED_PURPOSES = ["activities", "workouts"] as const;
 
 /** Mudou o texto do consentimento na tela? Mude a versão. */
-export const GARMIN_CONSENT_VERSION = "2026-12-22.2";
+export const GARMIN_CONSENT_VERSION = "2026-12-23.1";
 
 // Nomes conforme a especificação OAuth2 PKCE da Garmin (endpoint de permissões).
 export const GARMIN_PERMISSION_FOR: Record<GarminPurpose, string> = {

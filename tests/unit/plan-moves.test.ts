@@ -4,9 +4,11 @@ import { test } from "node:test";
 import { runDays } from "../../src/lib/garmin-activities.ts";
 import {
   advanceable,
+  applyGarminDays,
   moveWorkout,
   planDay,
   planMoves,
+  runWithoutWorkout,
   undoableMoves,
   type PlanMove,
 } from "../../src/lib/plan-moves.ts";
@@ -118,4 +120,50 @@ test("planned x done: the run of the 24th matches the workout of the 25th", () =
   assert.equal(days.length, 1);
   assert.equal(days[0].planned?.from, "2026-12-25");
   assert.deepEqual(days[0].runs, [run]);
+});
+
+test("a date changed on Garmin follows the same rules as the button", () => {
+  const apply = (moves: PlanMove[], ...changes: [string, string, string][]) => {
+    const result = applyGarminDays(
+      state(moves),
+      changes.map(([date, code, newDate]) => ({ date, key: `10km:${code}`, newDate })),
+      "10km",
+    );
+    return [result.moves.map((m) => `${m.from}>${m.to}`), result.accepted.length];
+  };
+  assert.deepEqual(apply([], ["2026-12-25", "B1", "2026-12-24"]), [["2026-12-25>2026-12-24"], 1]);
+  assert.deepEqual(apply([], ["2026-12-25", "B1", "2026-12-26"]), [[], 0]); // adiou
+  assert.deepEqual(apply([], ["2026-12-27", "C1", "2026-12-25"]), [[], 0]); // dia ocupado
+  assert.deepEqual(apply([], ["2026-12-25", "X9", "2026-12-24"]), [[], 0]); // outra planilha
+  // O segundo ocupa o dia que o primeiro deixou, em qualquer ordem.
+  assert.deepEqual(
+    apply([], ["2026-12-27", "C1", "2026-12-25"], ["2026-12-25", "B1", "2026-12-24"]),
+    [["2026-12-25>2026-12-24", "2026-12-27>2026-12-25"], 2],
+  );
+  // Voltou para a data original no Garmin: desfaz.
+  const moved = moveWorkout(state([]), "2026-12-25", "2026-12-24")!.moves;
+  assert.deepEqual(apply(moved, ["2026-12-24", "B1", "2026-12-25"]), [[], 1]);
+  // A planilha já tinha acompanhado; falta só o registro do envio.
+  assert.deepEqual(apply(moved, ["2026-12-25", "B1", "2026-12-24"]), [
+    ["2026-12-25>2026-12-24"],
+    1,
+  ]);
+});
+
+test("a run on a free day is offered to the next workout, even one or two days later", () => {
+  const match = (runs: string[], today?: string) => {
+    const found = runWithoutWorkout(state([], today), runs);
+    return found && [found.date, found.item.session.code];
+  };
+  assert.deepEqual(match(["2026-12-24"], "2026-12-24"), ["2026-12-24", "B1"]);
+  assert.deepEqual(match(["2026-12-24"], "2026-12-25"), ["2026-12-24", "B1"]);
+  assert.equal(match(["2026-12-22"]), null); // dia com treino
+  assert.equal(match(["2026-12-21"], "2026-12-24"), null); // antiga demais
+  // Já passou do dia 25: o treino de sexta não pode mais mudar, o de domingo sim.
+  assert.deepEqual(match(["2026-12-24"], "2026-12-26"), ["2026-12-24", "C1"]);
+  // Ligar a corrida de ontem só com a data liberada.
+  assert.equal(moveWorkout(state([], "2026-12-25"), "2026-12-25", "2026-12-24"), null);
+  assert.ok(
+    moveWorkout({ ...state([], "2026-12-25"), since: "2026-12-24" }, "2026-12-25", "2026-12-24"),
+  );
 });

@@ -94,9 +94,12 @@ export default {
       return withNoStore(brandedErrorResponse());
     }
   },
-  // Cron de wrangler.jsonc: revogações pendentes e renovação de tokens Garmin.
+  // Cron de wrangler.jsonc: revogações pendentes, renovação de tokens Garmin e
+  // treinos que o atleta mudou de dia no Garmin Connect.
   async scheduled() {
     const { runScheduledGarminMaintenance } = await import("./lib/garmin-deps.server");
     await runScheduledGarminMaintenance();
+    const { runScheduledGarminDays } = await import("./lib/plan-moves.server");
+    await runScheduledGarminDays();
   },
 };

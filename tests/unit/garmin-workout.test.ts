@@ -16,6 +16,7 @@ import {
 } from "../../src/lib/garmin-workout.ts";
 import {
   moveSentGarminWorkout,
+  readGarminDays,
   sendGarminWorkout,
   sendGarminWorkoutOnce,
   type GarminSendStatus,
@@ -413,6 +414,17 @@ function memorySends() {
     async remove(s: { date: string; key: string }) {
       rows.delete(`${s.date}|${s.key}`);
     },
+    async listSent(_userId: string, since: string) {
+      return [...rows].flatMap(([id, row]) => {
+        const [date, key] = id.split("|");
+        return row.status === "sent" && row.id !== null && date >= since
+          ? [{ date, key, workoutId: row.id }]
+          : [];
+      });
+    },
+    async listAthletes() {
+      return ["a"];
+    },
   };
 }
 
@@ -502,4 +514,32 @@ test("move day: when Garmin refuses, the old workout leaves the calendar", async
   assert.equal(await moveSentGarminWorkout(deps, send, "2026-12-24"), "resend");
   assert.equal(t.calls.at(-1)?.route, `DELETE ${GARMIN_WORKOUT_URL}/77`);
   assert.equal(deps.sends.rows.size, 0);
+});
+
+test("read days: only our workouts whose date changed on Garmin", async () => {
+  const t = await setup();
+  const deps = { ...t.deps, sends: memorySends() };
+  assert.deepEqual(await readGarminDays(deps, "a", "2026-12-23"), []);
+  assert.equal(t.calls.length, 0); // nada enviado: nem consulta a Garmin
+  const row = (id: number) => ({ hash: "h", status: "sent" as const, id });
+  deps.sends.rows.set("2026-12-25|10km:T2", row(77));
+  deps.sends.rows.set("2026-12-27|10km:T3", row(78));
+  deps.sends.rows.set("2026-12-29|10km:T4", row(79));
+  deps.sends.rows.set("2026-12-20|10km:T1", row(76));
+  const routes: string[] = [];
+  deps.fetch = async (url, init) => {
+    routes.push(`${init.method} ${url}`);
+    return Response.json([
+      { scheduleId: 1, workoutId: 77, date: "2026-12-24" },
+      { scheduleId: 2, workoutId: 78, date: "2026-12-27" },
+      { scheduleId: 3, workoutId: 500, date: "2026-12-26" }, // de outro app
+    ]); // o 79 foi apagado pelo atleta
+  };
+  assert.deepEqual(await readGarminDays(deps, "a", "2026-12-23"), [
+    { date: "2026-12-25", key: "10km:T2", newDate: "2026-12-24" },
+  ]);
+  assert.deepEqual(routes, [`GET ${GARMIN_SCHEDULE_URL}?startDate=2026-12-23&endDate=2026-12-29`]);
+  t.consents.set("a", new Set(["activities"]));
+  await assert.rejects(readGarminDays(deps, "a", "2026-12-23"), GarminNotAllowedError);
+  assert.equal(routes.length, 1);
 });

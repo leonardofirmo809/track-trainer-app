@@ -9,6 +9,7 @@ import {
   assertCanCreateTrainingPlan,
   canUserCreateTrainingPlan,
 } from "@/lib/company-permissions.server";
+import { getPlanTest } from "@/lib/plan-test.server";
 
 const DAY = z.enum(["SEG", "TER", "QUA", "QUI", "SEX", "SAB", "DOM"]);
 
@@ -28,12 +29,7 @@ export const getPlanilha21kmData = createServerFn({ method: "GET" })
     const { userId } = context;
     const student = await assertCanManageStudentTraining(data.studentId, userId, true);
 
-    const { data: tests } = await supabaseAdmin
-      .from("tests")
-      .select("id, test_date, duration_seconds, pace_seconds_per_km, metadata")
-      .eq("student_id", data.studentId).eq("test_type", "3km")
-      .order("test_date", { ascending: false }).limit(1);
-    const latestTest = tests?.[0] ?? null;
+    const latestTest = await getPlanTest(student);
 
     const { data: studentFull } = await supabaseAdmin
       .from("students").select("id, full_name, level").eq("id", data.studentId).single();

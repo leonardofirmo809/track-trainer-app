@@ -5,6 +5,8 @@ import { PlanStartDatePicker } from "@/components/planilha/plan-start-date-picke
 import { PlanEndDatePicker } from "@/components/planilha/plan-end-date-picker";
 import { DistanceSelector } from "@/components/planilha/distance-selector";
 import { StudentPicker } from "@/components/planilha/student-picker";
+import { OwnPlanNotice } from "@/components/planilha/OwnPlanNotice";
+import { useOwnStudent } from "@/lib/use-own-student";
 import { applyOverrides, getManualDayMap, getOverridesFromPayload, type WorkoutOverrides } from "@/lib/workout-overrides";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -63,7 +65,9 @@ function Planilha5kmPage() {
 
   const { aluno } = Route.useSearch();
 
-  const [studentId, setStudentId] = useState<string>(aluno ?? "");
+  const own = useOwnStudent(aluno);
+  const [pickedId, setStudentId] = useState<string>(aluno ?? "");
+  const studentId = own.self ? own.studentId : pickedId;
   const [level, setLevel] = useState<1 | 2>(1);
   const [daysPerWeek, setDaysPerWeek] = useState<number>(3);
   const [weekDays, setWeekDays] = useState<DayCode[]>(["TER", "QUI", "SAB"]);
@@ -267,12 +271,13 @@ function Planilha5kmPage() {
           <span className="text-foreground">Planilha 5KM</span>
         </nav>
         <h1 className="text-3xl font-display font-bold">Planilha 5KM</h1>
-        <p className="text-muted-foreground">Monte a planilha do aluno com paces personalizados a partir do Teste 3km.</p>
+        <p className="text-muted-foreground">{own.self ? "Seus treinos, com os ritmos da sua avaliação." : "Monte a planilha do aluno com paces personalizados a partir do Teste 3km."}</p>
       </div>
 
       <DistanceSelector current="5km" lockedDistances={locksQuery.data?.lockedDistances ?? []} />
 
       {/* Card 1 — Aluno */}
+      {own.self ? <OwnPlanNotice own={own} /> : (
       <Card>
         <CardHeader><CardTitle>1. Atribuir a um aluno</CardTitle></CardHeader>
         <CardContent>
@@ -285,27 +290,28 @@ function Planilha5kmPage() {
           />
         </CardContent>
       </Card>
+      )}
 
       {/* Card 2 — Dados do aluno */}
       {studentId && dataQuery.data && (
         <Card>
-          <CardHeader><CardTitle>2. Dados do aluno</CardTitle></CardHeader>
+          <CardHeader><CardTitle>{own.self ? "Seus dados" : "2. Dados do aluno"}</CardTitle></CardHeader>
           <CardContent className="space-y-4">
             {!zones ? (
               <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 p-4 text-sm">
                 <div className="flex items-center gap-2 font-medium mb-1">
                   <AlertTriangle className="size-4 text-amber-600" /> Sem teste 3km cadastrado.
                 </div>
-                <p className="text-muted-foreground">Este aluno ainda não possui teste cadastrado. Acesse o menu Teste 3km para registrar.</p>
+                <p className="text-muted-foreground">{own.self ? "Faça sua avaliação para calcular seus ritmos." : "Este aluno ainda não possui teste cadastrado. Acesse o menu Teste 3km para registrar."}</p>
                 <Button asChild variant="outline" size="sm" className="mt-3">
-                  <Link to="/teste-3km">Ir para Teste 3km</Link>
+                  {own.self ? <Link to="/corredor/avaliacao">Ir para minha avaliação</Link> : <Link to="/teste-3km">Ir para Teste 3km</Link>}
                 </Button>
               </div>
             ) : (
               <>
                 <div className="flex items-center gap-6 flex-wrap">
                   <div>
-                    <p className="text-xs uppercase text-muted-foreground">Aluno</p>
+                    <p className="text-xs uppercase text-muted-foreground">{own.self ? "Atleta" : "Aluno"}</p>
                     <p className="font-medium">{dataQuery.data.student?.full_name}</p>
                   </div>
                   <div>
@@ -335,10 +341,13 @@ function Planilha5kmPage() {
       {/* Card 3 — Configuração */}
       {studentId && zones && (
         <Card>
-          <CardHeader><CardTitle>3. Configuração da semana</CardTitle></CardHeader>
+          <CardHeader><CardTitle>{own.self ? "Sua semana" : "3. Configuração da semana"}</CardTitle></CardHeader>
           <CardContent className="space-y-4">
             {readOnly && (
               <p className="text-sm text-muted-foreground">{ATHLETE_PLAN_LOCKED_MESSAGE}</p>
+            )}
+            {own.self && !readOnly && !applied && (
+              <p className="text-sm">Escolha seus dias de treino e toque em Aplicar configuração para ver a planilha.</p>
             )}
             <fieldset disabled={readOnly} className="space-y-4">
             <div className="flex items-center gap-3 flex-wrap">
@@ -421,7 +430,7 @@ function Planilha5kmPage() {
         <Card>
           <CardHeader className="flex-row items-start justify-between space-y-0 flex-wrap gap-3">
             <CardTitle className="pt-0.5 flex items-center gap-2 flex-wrap">
-              4. Fase e treinos <PlanSourceBadge source={activeSource} />
+              {!own.self && "4. "}Fase e treinos <PlanSourceBadge source={activeSource} />
             </CardTitle>
             <div className="flex gap-2 flex-wrap">
               {dataQuery.data?.plan?.id ? (
@@ -557,6 +566,7 @@ function Planilha5kmPage() {
         />
       )}
 
+      {!own.self && (
       <StudentPicker
         value={studentId}
         onChange={setStudentId}
@@ -564,6 +574,7 @@ function Planilha5kmPage() {
         distanceLabel="5km"
         level={level}
       />
+      )}
     </div>
   );
 }

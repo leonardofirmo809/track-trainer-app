@@ -53,7 +53,7 @@ function RunnerHome() {
 
   const profile = overviewQ.data?.profile;
   const goal = profile?.goal_distance as "10km" | "21km" | "42km" | null | undefined;
-  const planUrl = goal ? `/planilha-${goal}` : null;
+  const planUrl = goal ? "/corredor/planilha" : null;
   const activePlan = overviewQ.data?.activePlan;
   const lastTest = overviewQ.data?.lastTest;
   const level = ((activePlan?.payload as { level?: number } | null)?.level) ?? profile?.goal_level ?? 1;

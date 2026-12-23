@@ -1,6 +1,6 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -37,6 +37,7 @@ function OnboardingPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const getOverview = useServerFn(getRunnerOverview);
+  const qc = useQueryClient();
   const completeFn = useServerFn(completeRunnerOnboarding);
 
   const overviewQ = useQuery({
@@ -132,7 +133,10 @@ function OnboardingPage() {
         })),
       }});
       toast.success("Tudo pronto! Sua planilha foi gerada.");
-      navigate({ to: `/planilha-${r.goalDistance}` });
+      // Objetivo e avaliação mudaram: descarta o que estava em memória.
+      qc.removeQueries({ queryKey: ["runner-overview"] });
+      qc.removeQueries({ queryKey: [`planilha-${r.goalDistance}`, r.studentId] });
+      navigate({ to: `/planilha-${r.goalDistance}`, search: { aluno: r.studentId } });
     } catch (e) {
       const msg = e instanceof Response ? await e.text() : (e as Error).message;
       toast.error(`Falha: ${msg}`);

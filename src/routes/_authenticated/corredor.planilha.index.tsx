@@ -24,5 +24,5 @@ function RunnerPlanRedirect() {
     : goal === "21km" ? "/planilha-21km"
     : goal === "42km" ? "/planilha-42km"
     : "/planilha-10km";
-  return <Navigate to={path} />;
+  return <Navigate to={path} search={{ aluno: data?.student?.id }} replace />;
 }

@@ -1,5 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Home, Users, ClipboardList, User, Target, RefreshCw } from "lucide-react";
+import { Home, Users, ClipboardList, User, Target } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useGuardRoles } from "@/lib/use-role";
 
@@ -14,7 +14,7 @@ const runnerItems = [
   { title: "Início", url: "/corredor", icon: Home, match: (p: string) => p === "/corredor" },
   { title: "Planilha", url: "/corredor/planilha", icon: ClipboardList, match: (p: string) => p === "/corredor/planilha" || p.startsWith("/planilha-") },
   { title: "Avaliação", url: "/corredor/avaliacao", icon: Target, match: (p: string) => p === "/corredor/avaliacao" },
-  { title: "Nova", url: "/corredor/planilha/nova", icon: RefreshCw, match: (p: string) => p === "/corredor/planilha/nova" },
+  { title: "Conta", url: "/minha-conta", icon: User, match: (p: string) => p === "/minha-conta" },
 ];
 
 export function MobileBottomNav() {

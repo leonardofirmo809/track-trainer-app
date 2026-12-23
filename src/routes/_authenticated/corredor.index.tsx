@@ -8,6 +8,8 @@ import { Badge } from "@/components/ui/badge";
 import {
   Calendar, RefreshCw, Trophy, ChevronRight, Layers, Target, Coffee, ArrowRight, AlertCircle,
 } from "lucide-react";
+import { GarminHint } from "@/components/integracoes/GarminHint";
+import { CoachedNotice } from "@/components/planilha/CoachedNotice";
 import { getRunnerOverview } from "@/lib/runner.functions";
 import { useAuth } from "@/lib/auth-context";
 import { formatMmss } from "@/lib/teste-3km";
@@ -19,7 +21,7 @@ import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/corredor/")({ component: RunnerHome });
 
-const DIST_LABEL: Record<string, string> = { "10km": "10KM", "21km": "21KM (Meia)", "42km": "42KM (Maratona)" };
+const DIST_LABEL: Record<string, string> = { "5km": "5KM", "10km": "10KM", "21km": "21KM (Meia)", "42km": "42KM (Maratona)" };
 
 function formatBrDate(iso: string): string {
   const d = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(iso + "T00:00:00") : new Date(iso);
@@ -44,7 +46,11 @@ function RunnerHome() {
   const [showAllPlans, setShowAllPlans] = useState(false);
 
   useEffect(() => {
-    if (overviewQ.data && !overviewQ.data.profile?.runner_onboarding_completed) {
+    if (
+      overviewQ.data &&
+      !overviewQ.data.coached &&
+      !overviewQ.data.profile?.runner_onboarding_completed
+    ) {
       navigate({ to: "/corredor/onboarding" });
     }
   }, [overviewQ.data, navigate]);
@@ -52,9 +58,10 @@ function RunnerHome() {
   if (overviewQ.isLoading) return <div className="text-muted-foreground">Carregando…</div>;
 
   const profile = overviewQ.data?.profile;
-  const goal = profile?.goal_distance as "10km" | "21km" | "42km" | null | undefined;
-  const planUrl = goal ? "/corredor/planilha" : null;
   const activePlan = overviewQ.data?.activePlan;
+  const coached = overviewQ.data?.coached ?? false;
+  const goal = activePlan?.plan_type ?? profile?.goal_distance;
+  const planUrl = goal ? "/corredor/planilha" : null;
   const lastTest = overviewQ.data?.lastTest;
   const level = ((activePlan?.payload as { level?: number } | null)?.level) ?? profile?.goal_level ?? 1;
 
@@ -117,8 +124,12 @@ function RunnerHome() {
         </div>
       )}
 
+      <GarminHint />
+
       {/* HERO: Treino de hoje */}
-      {!today?.hasPlan ? (
+      {!today?.hasPlan && coached ? (
+        <CoachedNotice hasPlan={false} />
+      ) : !today?.hasPlan ? (
         <Card>
           <CardHeader>
             <CardTitle>Você ainda não tem planilha</CardTitle>
@@ -254,6 +265,7 @@ function RunnerHome() {
       )}
 
       {/* Rodapé discreto */}
+      {!coached && (
       <div className="flex items-center justify-center gap-4 pt-2 text-xs text-muted-foreground">
         <Link to="/corredor/avaliacao" className="hover:text-foreground hover:underline">Refazer avaliação</Link>
         <span>·</span>
@@ -261,6 +273,7 @@ function RunnerHome() {
           <RefreshCw className="size-3" /> Nova planilha
         </Link>
       </div>
+      )}
     </div>
   );
 }

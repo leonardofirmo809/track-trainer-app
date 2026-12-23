@@ -17,6 +17,7 @@ import { Route as OnboardingRouteImport } from './routes/onboarding'
 import { Route as NovaSenhaRouteImport } from './routes/nova-senha'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ExclusaoDeContaRouteImport } from './routes/exclusao-de-conta'
+import { Route as ConviteAlunoRouteImport } from './routes/convite-aluno'
 import { Route as ContatoRouteImport } from './routes/contato'
 import { Route as CadastroTreinadorRouteImport } from './routes/cadastro-treinador'
 import { Route as CadastroCorredorRouteImport } from './routes/cadastro-corredor'
@@ -91,6 +92,11 @@ const LoginRoute = LoginRouteImport.update({
 const ExclusaoDeContaRoute = ExclusaoDeContaRouteImport.update({
   id: '/exclusao-de-conta',
   path: '/exclusao-de-conta',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConviteAlunoRoute = ConviteAlunoRouteImport.update({
+  id: '/convite-aluno',
+  path: '/convite-aluno',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ContatoRoute = ContatoRouteImport.update({
@@ -296,6 +302,7 @@ export interface FileRoutesByFullPath {
   '/cadastro-corredor': typeof CadastroCorredorRoute
   '/cadastro-treinador': typeof CadastroTreinadorRoute
   '/contato': typeof ContatoRoute
+  '/convite-aluno': typeof ConviteAlunoRoute
   '/exclusao-de-conta': typeof ExclusaoDeContaRoute
   '/login': typeof LoginRoute
   '/nova-senha': typeof NovaSenhaRoute
@@ -340,6 +347,7 @@ export interface FileRoutesByTo {
   '/cadastro-corredor': typeof CadastroCorredorRoute
   '/cadastro-treinador': typeof CadastroTreinadorRoute
   '/contato': typeof ContatoRoute
+  '/convite-aluno': typeof ConviteAlunoRoute
   '/exclusao-de-conta': typeof ExclusaoDeContaRoute
   '/login': typeof LoginRoute
   '/nova-senha': typeof NovaSenhaRoute
@@ -385,6 +393,7 @@ export interface FileRoutesById {
   '/cadastro-corredor': typeof CadastroCorredorRoute
   '/cadastro-treinador': typeof CadastroTreinadorRoute
   '/contato': typeof ContatoRoute
+  '/convite-aluno': typeof ConviteAlunoRoute
   '/exclusao-de-conta': typeof ExclusaoDeContaRoute
   '/login': typeof LoginRoute
   '/nova-senha': typeof NovaSenhaRoute
@@ -431,6 +440,7 @@ export interface FileRouteTypes {
     | '/cadastro-corredor'
     | '/cadastro-treinador'
     | '/contato'
+    | '/convite-aluno'
     | '/exclusao-de-conta'
     | '/login'
     | '/nova-senha'
@@ -475,6 +485,7 @@ export interface FileRouteTypes {
     | '/cadastro-corredor'
     | '/cadastro-treinador'
     | '/contato'
+    | '/convite-aluno'
     | '/exclusao-de-conta'
     | '/login'
     | '/nova-senha'
@@ -519,6 +530,7 @@ export interface FileRouteTypes {
     | '/cadastro-corredor'
     | '/cadastro-treinador'
     | '/contato'
+    | '/convite-aluno'
     | '/exclusao-de-conta'
     | '/login'
     | '/nova-senha'
@@ -565,6 +577,7 @@ export interface RootRouteChildren {
   CadastroCorredorRoute: typeof CadastroCorredorRoute
   CadastroTreinadorRoute: typeof CadastroTreinadorRoute
   ContatoRoute: typeof ContatoRoute
+  ConviteAlunoRoute: typeof ConviteAlunoRoute
   ExclusaoDeContaRoute: typeof ExclusaoDeContaRoute
   LoginRoute: typeof LoginRoute
   NovaSenhaRoute: typeof NovaSenhaRoute
@@ -634,6 +647,13 @@ declare module '@tanstack/react-router' {
       path: '/exclusao-de-conta'
       fullPath: '/exclusao-de-conta'
       preLoaderRoute: typeof ExclusaoDeContaRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/convite-aluno': {
+      id: '/convite-aluno'
+      path: '/convite-aluno'
+      fullPath: '/convite-aluno'
+      preLoaderRoute: typeof ConviteAlunoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/contato': {
@@ -977,6 +997,7 @@ const rootRouteChildren: RootRouteChildren = {
   CadastroCorredorRoute: CadastroCorredorRoute,
   CadastroTreinadorRoute: CadastroTreinadorRoute,
   ContatoRoute: ContatoRoute,
+  ConviteAlunoRoute: ConviteAlunoRoute,
   ExclusaoDeContaRoute: ExclusaoDeContaRoute,
   LoginRoute: LoginRoute,
   NovaSenhaRoute: NovaSenhaRoute,

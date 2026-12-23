@@ -348,6 +348,46 @@ export const getGarminRuns = createServerFn({ method: "GET" })
     };
   });
 
+// ── getRecentStudentRuns ──────────────────────────────────────────────────────
+// Para o painel do treinador: só alunos da assessoria dele que autorizaram.
+
+export const getRecentStudentRuns = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    const since = new Date(Date.now() - 14 * 86_400_000).toISOString().slice(0, 10);
+    const { data, error } = await db.rpc("garmin_recent_runs", {
+      _viewer: context.userId,
+      _since: since,
+    });
+    if (error) throw new Response("Erro ao carregar as corridas dos alunos.", { status: 500 });
+    return (
+      data as {
+        athlete_id: string;
+        student_id: string;
+        full_name: string;
+        plan_type: (typeof TRAINING_PLAN_DISTANCES)[number] | null;
+        summary_id: string;
+        local_date: string;
+        duration_seconds: number;
+        distance_meters: number | null;
+        avg_heart_rate: number | null;
+        is_manual: boolean;
+      }[]
+    )
+      .filter((r) => isGarminEnabledFor(r.athlete_id, process.env.GARMIN_TEST_USER_IDS))
+      .map((r) => ({
+        id: r.summary_id,
+        studentId: r.student_id,
+        studentName: r.full_name,
+        planType: r.plan_type,
+        date: r.local_date,
+        durationSeconds: r.duration_seconds,
+        distanceMeters: r.distance_meters === null ? null : Number(r.distance_meters),
+        avgHeartRate: r.avg_heart_rate,
+        manual: r.is_manual,
+      }));
+  });
+
 // ── getGarminSendInfo ─────────────────────────────────────────────────────────
 // Para o botão de envio na planilha, do atleta ou da assessoria.
 

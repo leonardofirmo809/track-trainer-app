@@ -50,9 +50,11 @@ function AvaliacaoPage() {
           <CardContent className="py-8 text-center space-y-3">
             <AlertTriangle className="size-8 text-amber-500 mx-auto" />
             <p className="text-muted-foreground">Você ainda não tem nenhuma avaliação registrada.</p>
-            <Button asChild>
-              <Link to="/corredor/onboarding">Fazer avaliação</Link>
-            </Button>
+            {!overviewQ.data?.coached && (
+              <Button asChild>
+                <Link to="/corredor/onboarding">Fazer avaliação</Link>
+              </Button>
+            )}
           </CardContent>
         </Card>
       )}

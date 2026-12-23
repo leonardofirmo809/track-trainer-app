@@ -2,36 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { GarminWeek } from "@/components/planilha/GarminExportDialog";
-import { runDays, type CompletedRun } from "@/lib/garmin-activities";
+import { runDateLabel, runDays, runKm, runText } from "@/lib/garmin-activities";
 import { getGarminRuns } from "@/lib/garmin.functions";
-
-const km = (meters: number) =>
-  `${(meters / 1000).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km`;
-const clock = (seconds: number) => {
-  const total = Math.round(seconds);
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
-};
-const dayLabel = (date: string) =>
-  new Date(`${date}T12:00:00Z`).toLocaleDateString("pt-BR", {
-    weekday: "short",
-    day: "2-digit",
-    month: "2-digit",
-    timeZone: "UTC",
-  });
-
-function runText(run: CompletedRun) {
-  return [
-    `${Math.round(run.durationSeconds / 60)} min`,
-    run.distanceMeters ? km(run.distanceMeters) : null,
-    run.distanceMeters && run.distanceMeters >= 100
-      ? `${clock(run.durationSeconds / (run.distanceMeters / 1000))}/km`
-      : null,
-    run.avgHeartRate ? `${run.avgHeartRate} bpm` : null,
-    run.manual ? "digitada à mão" : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-}
 
 /** Previsto na planilha e realizado no relógio, lado a lado. */
 export function CompletedRuns({
@@ -79,13 +51,13 @@ export function CompletedRuns({
           <ul className="divide-y">
             {days.map((day) => (
               <li key={day.date} className="grid gap-1 py-3 text-sm sm:grid-cols-[7rem_1fr_1fr]">
-                <span className="font-medium">{dayLabel(day.date)}</span>
+                <span className="font-medium">{runDateLabel(day.date)}</span>
                 <span className="text-muted-foreground">
                   {day.planned
                     ? [
                         day.planned.type,
                         day.planned.minutes ? `${Math.round(day.planned.minutes)} min` : null,
-                        day.planned.meters ? km(day.planned.meters) : null,
+                        day.planned.meters ? runKm(day.planned.meters) : null,
                       ]
                         .filter(Boolean)
                         .join(" · ")

@@ -1,6 +1,7 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { CoachedNotice } from "@/components/planilha/CoachedNotice";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -142,6 +143,8 @@ function OnboardingPage() {
       toast.error(`Falha: ${msg}`);
     } finally { setSubmitting(false); }
   }
+
+  if (overviewQ.data?.coached) return <CoachedNotice hasPlan={!!overviewQ.data.activePlan} />;
 
   return (
     <div className="max-w-3xl mx-auto space-y-6">

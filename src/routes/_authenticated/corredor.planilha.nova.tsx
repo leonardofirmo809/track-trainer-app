@@ -5,13 +5,22 @@ import { toast } from "sonner";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { AlertTriangle, RefreshCw, X } from "lucide-react";
-import { archiveRunnerActivePlans } from "@/lib/runner.functions";
+import { useQuery } from "@tanstack/react-query";
+import { useAuth } from "@/lib/auth-context";
+import { CoachedNotice } from "@/components/planilha/CoachedNotice";
+import { archiveRunnerActivePlans, getRunnerOverview } from "@/lib/runner.functions";
 
 export const Route = createFileRoute("/_authenticated/corredor/planilha/nova")({ component: NovaPlanilhaPage });
 
 function NovaPlanilhaPage() {
   const navigate = useNavigate();
   const archiveFn = useServerFn(archiveRunnerActivePlans);
+  const { user } = useAuth();
+  const { data: overview, isLoading } = useQuery({
+    queryKey: ["runner-overview", user?.id],
+    queryFn: () => getRunnerOverview(),
+    enabled: !!user,
+  });
   const [archiving, setArchiving] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
 
@@ -33,6 +42,9 @@ function NovaPlanilhaPage() {
       setArchiving(false);
     }
   }
+
+  if (isLoading) return <p className="text-muted-foreground">Carregando…</p>;
+  if (overview?.coached) return <CoachedNotice hasPlan={!!overview.activePlan} />;
 
   return (
     <div className="max-w-xl mx-auto pt-8">

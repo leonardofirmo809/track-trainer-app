@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { getStudentNotes, getStudentPermissions, updateStudent } from "@/lib/students.functions";
 import { PrescricaoEditorSheet } from "@/components/prescricao/PrescricaoEditorSheet";
+import { StudentAccessButton } from "@/components/alunos/StudentAccessButton";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -217,6 +218,7 @@ function PerfilAluno() {
           <div className="flex items-center gap-2 flex-wrap">
             {s.level && <Badge variant="secondary" className="capitalize">{s.level}</Badge>}
             {s.target_distance && <Badge>{s.target_distance.toUpperCase()}</Badge>}
+            <StudentAccessButton studentId={studentId} fullName={s.full_name} email={s.email} />
             {canEdit && (
               <Button size="sm" variant="outline" onClick={openEdit}>
                 <Pencil className="size-3.5 mr-1" /> Editar

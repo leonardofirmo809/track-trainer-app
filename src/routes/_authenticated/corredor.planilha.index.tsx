@@ -19,7 +19,8 @@ function RunnerPlanRedirect() {
     return <div className="flex min-h-[40vh] items-center justify-center text-muted-foreground">Carregando…</div>;
   }
 
-  const goal = data?.profile?.goal_distance ?? "";
+  // A planilha ativa manda: o treinador pode ter montado outra distância.
+  const goal = data?.activePlan?.plan_type ?? data?.profile?.goal_distance ?? "";
   const path = goal === "5km" ? "/planilha-5km"
     : goal === "21km" ? "/planilha-21km"
     : goal === "42km" ? "/planilha-42km"

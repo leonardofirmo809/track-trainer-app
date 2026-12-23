@@ -120,3 +120,32 @@ export function runDays(
   for (const run of runs) dayOf(run.date).runs.push(run);
   return [...days.values()].sort((a, b) => b.date.localeCompare(a.date));
 }
+
+// ── Textos ────────────────────────────────────────────────────────────────────
+
+export const runKm = (meters: number) =>
+  `${(meters / 1000).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km`;
+
+export const runDateLabel = (date: string) =>
+  new Date(`${date}T12:00:00Z`).toLocaleDateString("pt-BR", {
+    weekday: "short",
+    day: "2-digit",
+    month: "2-digit",
+    timeZone: "UTC",
+  });
+
+export function runText(run: Omit<CompletedRun, "id" | "date">): string {
+  const pace = () => {
+    const total = Math.round(run.durationSeconds / (run.distanceMeters! / 1000));
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}/km`;
+  };
+  return [
+    `${Math.round(run.durationSeconds / 60)} min`,
+    run.distanceMeters ? runKm(run.distanceMeters) : null,
+    run.distanceMeters && run.distanceMeters >= 100 ? pace() : null,
+    run.avgHeartRate ? `${run.avgHeartRate} bpm` : null,
+    run.manual ? "digitada à mão" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}

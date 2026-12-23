@@ -1,5 +1,6 @@
 import type { DayOfWeek, TrainingSession, WeekPlan } from "./training-session-types";
 import { DAYS_OF_WEEK } from "./training-session-types";
+import { planAnchorMonday } from "./plan-anchor";
 import { planPayloadToWeeks } from "./plan-to-weeks";
 
 export type RunnerWeekChip = {
@@ -36,14 +37,6 @@ function diffDays(a: Date, b: Date): number {
   return Math.floor((startOfDay(a).getTime() - startOfDay(b).getTime()) / 86_400_000);
 }
 
-function mondayOf(d: Date): Date {
-  const x = startOfDay(d);
-  const dow = x.getDay(); // 0=Sun..6=Sat
-  const offset = dow === 0 ? -6 : 1 - dow; // back to Monday
-  x.setDate(x.getDate() + offset);
-  return x;
-}
-
 export function buildRunnerToday(
   payload: unknown,
   startDate: string | null,
@@ -63,7 +56,7 @@ export function buildRunnerToday(
   const hasPlan = weeks.some((w) => Object.values(w.days).some(Boolean));
 
   // Anchor: Monday of the week that contains start_date (or created_at)
-  const anchor = mondayOf(new Date(startDate ?? createdAt));
+  const anchor = planAnchorMonday(startDate ?? createdAt);
   const daysSinceAnchor = Math.max(0, diffDays(today, anchor));
   const weekIdxAbs = Math.floor(daysSinceAnchor / 7);
   const weekNumber = Math.min(weeks.length, (weekIdxAbs % weeks.length) + 1);

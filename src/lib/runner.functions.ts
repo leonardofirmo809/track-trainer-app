@@ -4,7 +4,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import type { Json } from "@/integrations/supabase/types";
 import { canEditStudentPlan } from "@/lib/company-permissions.server";
-import { ATHLETE_PLAN_LOCKED_MESSAGE } from "@/lib/athlete-plan-lock";
+import { ATHLETE_PLAN_LOCKED_MESSAGE, isPlanLockedForAthlete } from "@/lib/athlete-plan-lock";
 
 const zoneSchema = z.object({
   id: z.enum(["Z1", "Z2", "Z3", "Z4", "Z5"]),
@@ -48,7 +48,7 @@ export const getRunnerOverview = createServerFn({ method: "GET" })
       .maybeSingle();
     const { data: student } = await supabaseAdmin
       .from("students")
-      .select("id, full_name, level, target_distance")
+      .select("id, full_name, level, target_distance, coach_id")
       .eq("user_id", userId)
       .maybeSingle();
 
@@ -68,7 +68,15 @@ export const getRunnerOverview = createServerFn({ method: "GET" })
         .order("test_date", { ascending: false }).limit(1);
       lastTest = tests?.[0] ?? null;
     }
-    return { profile, student, activePlan, lastTest };
+    // Com treinador, planilha e avaliação são dele: as telas não oferecem refazer.
+    const coached = student
+      ? isPlanLockedForAthlete({
+          student: { user_id: userId, coach_id: student.coach_id },
+          viewerId: userId,
+          hasStaffAccess: false,
+        })
+      : false;
+    return { profile, student, activePlan, lastTest, coached };
   });
 
 export const getRunnerTestsHistory = createServerFn({ method: "GET" })

@@ -2,7 +2,7 @@
  * Verifica as migrations do Garmin (base e ciclo de vida) no Supabase LOCAL.
  *
  * Aplica as migrations (se ainda não estiverem aplicadas) e roda
- * supabase/tests/garmin_{phase1,lifecycle,coach_sending,activities}.sql numa única transação que sempre termina em
+ * supabase/tests/garmin_{phase1,lifecycle,coach_sending,activities}.sql e student_invites.sql numa única transação que sempre termina em
  * ROLLBACK: não deixa tabelas nem dados. Fala só com o container Docker local
  * — não lê URL, chave ou .env, então não tem como alcançar a produção.
  *
@@ -39,6 +39,7 @@ const migrations = [
   ["garmin_audit_events", "20261222150000_garmin_lifecycle.sql"],
   ["garmin_workout_sends", "20261223120000_garmin_coach_sending.sql"],
   ["garmin_activities", "20261223150000_garmin_activities.sql"],
+  ["student_invites", "20261223180000_student_invites.sql"],
 ];
 const probe = psql(
   migrations.map(([t]) => `SELECT to_regclass('public.${t}') IS NOT NULL;`).join("\n"),
@@ -58,7 +59,8 @@ const run = psql(
     read("supabase/tests/garmin_phase1.sql").replace(/^SELECT pg_temp\.ok\(true, 'FIM'\);$/m, ""),
     read("supabase/tests/garmin_lifecycle.sql").replace(/^SELECT pg_temp\.ok\(true, 'FIM'\);$/m, ""),
     read("supabase/tests/garmin_coach_sending.sql").replace(/^SELECT pg_temp\.ok\(true, 'FIM'\);$/m, ""),
-    read("supabase/tests/garmin_activities.sql"),
+    read("supabase/tests/garmin_activities.sql").replace(/^SELECT pg_temp\.ok\(true, 'FIM'\);$/m, ""),
+    read("supabase/tests/student_invites.sql"),
     "ROLLBACK;",
   ].join("\n"),
 );

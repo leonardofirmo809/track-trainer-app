@@ -8,6 +8,8 @@ import { GARMIN_SCHEDULE_URL, GARMIN_WORKOUT_URL } from "../../src/lib/garmin-ap
 import { loadGarminConfig, sealGarminTokens } from "../../src/lib/garmin-oauth.server.ts";
 import { GarminNotAllowedError } from "../../src/lib/garmin-session.server.ts";
 import {
+  MAX_DESCRIPTION,
+  garminDescription,
   garminInputFrom,
   garminWorkoutInput,
   nextDateFor,
@@ -65,6 +67,11 @@ test("converts units, keeps the repeat block and sends the pace as a target", ()
   const z5 = { targetType: "PACE", targetValueLow: 3.704, targetValueHigh: 4.075 };
   assert.deepEqual(toGarminWorkout(input), {
     workoutName: "T1 Intervalado Curto",
+    description: [
+      "- Aquecimento: 7 min 30 s Z1",
+      "- 2x: 400 m Z5 (4:05 a 4:30/km) + 1 min 30 s Z1",
+      "- Corrida: 3 km Teste 3km",
+    ].join("\n"),
     sport: "RUNNING",
     steps: [
       step(1, "WARMUP", "TIME", 450, "Z1"),
@@ -111,7 +118,15 @@ const example = garminInputFrom(
 
 test("example workout: order, repeats, pace range and note", () => {
   const { steps, description } = toGarminWorkout(garminWorkoutInput.parse(example));
-  assert.equal(description, "Percurso plano");
+  assert.equal(
+    description,
+    [
+      "- Aquecimento: 10 min Z1",
+      "- 5x: 800 m Z4 (4:50 a 5:10/km) + 2 min Z1",
+      "- Desaquecimento: 10 min Z1",
+      "Observação: Percurso plano",
+    ].join("\n"),
+  );
   const [warmup, block, cooldown] = steps;
   assert.deepEqual(warmup, step(1, "WARMUP", "TIME", 600, "Z1"));
   assert.deepEqual(cooldown, step(5, "COOLDOWN", "TIME", 600, "Z1"));
@@ -122,6 +137,23 @@ test("example workout: order, repeats, pace range and note", () => {
   assert.equal(Math.round(1000 / run.targetValueLow), 310);
   assert.equal(Math.round(1000 / run.targetValueHigh), 290);
   assert.deepEqual(jog, step(4, "RECOVERY", "TIME", 120, "Z1"));
+});
+
+test("summary fits the limit without cutting the note", () => {
+  const { steps } = toGarminWorkout(garminWorkoutInput.parse(example));
+  const block = steps[1];
+  const note = "n".repeat(500);
+  // Sobra pouco espaço: saem os ritmos, ficam todas as linhas.
+  const compact = garminDescription(Array(12).fill(block), note);
+  assert.ok(compact.length <= MAX_DESCRIPTION && compact.endsWith(`Observação: ${note}`));
+  assert.ok(!compact.includes("/km"));
+  assert.equal(compact.match(/- 5x: 800 m Z4 \+ 2 min Z1/g)?.length, 12);
+  // Nem assim cabe: avisa que continua.
+  for (const n of ["", note, "n".repeat(900)]) {
+    const cut = garminDescription(Array(100).fill(block), n);
+    assert.ok(cut.length <= MAX_DESCRIPTION);
+    assert.ok(cut.includes("- (continua no relógio)") && cut.endsWith(n));
+  }
 });
 
 test("a zone without a limit stays open, with the pace in the text", () => {

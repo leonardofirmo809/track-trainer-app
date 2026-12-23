@@ -36,7 +36,7 @@ export const garminWorkoutInput = z.object({
   code: z.string().trim().max(40),
   type: z.string().trim().min(1).max(60),
   /** Observação do treino, para a descrição na Garmin. */
-  note: z.string().trim().max(1000).optional(),
+  note: z.string().trim().max(900).optional(),
   sections: z
     .array(
       z.object({
@@ -96,7 +96,7 @@ export type GarminRepeatStep = {
 };
 export type GarminWorkout = {
   workoutName: string;
-  description?: string;
+  description: string;
   sport: "RUNNING";
   steps: (GarminWorkoutStep | GarminRepeatStep)[];
 };
@@ -118,6 +118,56 @@ const clock = (seconds: number) => {
   const total = Math.round(seconds);
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 };
+
+const STEP_LABEL: Record<Intensity, string> = {
+  WARMUP: "Aquecimento",
+  ACTIVE: "Corrida",
+  INTERVAL: "Tiro",
+  RECOVERY: "Recuperação",
+  COOLDOWN: "Desaquecimento",
+};
+
+/**
+ * A especificação não informa o limite de `description`. Usamos o menor valor
+ * citado por uma integração pública, a confirmar com a Garmin.
+ */
+export const MAX_DESCRIPTION = 1024;
+
+const amount = (step: GarminWorkoutStep) => {
+  const value = step.durationValue;
+  if (step.durationType === "DISTANCE")
+    return value < 1000 ? `${value} m` : `${String(value / 1000).replace(".", ",")} km`;
+  const total = Math.round(value);
+  const [min, sec] = [Math.floor(total / 60), total % 60];
+  return [min && `${min} min`, sec && `${sec} s`].filter(Boolean).join(" ");
+};
+
+/**
+ * O Garmin Connect não mostra as etapas de treinos de outros aplicativos; este
+ * texto, feito das próprias etapas, vai na descrição. A observação do treino
+ * entra inteira: se faltar espaço, saem primeiro os ritmos e depois as linhas.
+ */
+export function garminDescription(steps: GarminWorkout["steps"], note?: string): string {
+  const summary = (withPace: boolean) => {
+    const text = (step: GarminWorkoutStep) =>
+      `${amount(step)} ${withPace ? step.description : step.description.replace(/ \([^()]*\/km\)$/, "")}`;
+    return steps.map((step) =>
+      step.type === "WorkoutRepeatStep"
+        ? `- ${step.repeatValue}x: ${step.steps.map(text).join(" + ")}`
+        : `- ${STEP_LABEL[step.intensity]}: ${text(step)}`,
+    );
+  };
+  const tail = note ? `\nObservação: ${note}` : "";
+  const room = MAX_DESCRIPTION - tail.length;
+  let lines = summary(true);
+  if (lines.join("\n").length > room) lines = summary(false);
+  if (lines.join("\n").length > room) {
+    const rest = "- (continua no relógio)";
+    while (lines.length > 0 && [...lines, rest].join("\n").length > room) lines.pop();
+    lines.push(rest);
+  }
+  return lines.join("\n") + tail;
+}
 
 /** Lança erro se o treino não tiver etapas ou tiver etapas demais. */
 export function toGarminWorkout(input: GarminWorkoutInput): GarminWorkout {
@@ -181,7 +231,7 @@ export function toGarminWorkout(input: GarminWorkoutInput): GarminWorkout {
     throw new Error("Garmin: treino sem etapas ou com etapas demais.");
   return {
     workoutName: [input.code, input.type].filter(Boolean).join(" "),
-    ...(input.note ? { description: input.note } : {}),
+    description: garminDescription(steps, input.note),
     sport: "RUNNING",
     steps,
   };

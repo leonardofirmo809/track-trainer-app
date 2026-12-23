@@ -1,11 +1,26 @@
 // Envia um treino: cria na conta do atleta e coloca na data do calendário.
 import {
+  GarminApiError,
   createGarminWorkout,
   deleteGarminWorkout,
   scheduleGarminWorkout,
 } from "./garmin-api.server.ts";
 import { withGarminSync, type GarminSessionDeps } from "./garmin-session.server.ts";
-import type { GarminWorkout } from "./garmin-workout.ts";
+import { garminWorkoutHash, type GarminWorkout } from "./garmin-workout.ts";
+
+export type GarminSendStatus = "sending" | "sent" | "unconfirmed" | "failed";
+export type GarminSendKey = { userId: string; date: string; key: string };
+
+export type GarminSendStore = {
+  /** Atômico: um único chamador por vez recebe claimed = true. */
+  claim(
+    send: GarminSendKey & { hash: string; sentBy: string; force: boolean },
+  ): Promise<{ claimed: boolean; status: GarminSendStatus; previousId: number | null }>;
+  finish(
+    send: GarminSendKey,
+    result: { status: "sent"; workoutId: number } | { status: "unconfirmed" | "failed" },
+  ): Promise<void>;
+};
 
 // Duas passagens pela porta de sincronização, de propósito: se o token for
 // recusado ao agendar, só o agendamento se repete e o treino não é duplicado.
@@ -14,7 +29,7 @@ export async function sendGarminWorkout(
   userId: string,
   workout: GarminWorkout,
   date: string,
-): Promise<void> {
+): Promise<number> {
   const workoutId = await withGarminSync(deps, userId, "workouts", (access) =>
     createGarminWorkout(deps.fetch, access, workout),
   );
@@ -24,9 +39,43 @@ export async function sendGarminWorkout(
     );
   } catch (e) {
     // Sem data o treino ficaria solto na conta; o erro original é o que importa.
-    await withGarminSync(deps, userId, "workouts", (access) =>
-      deleteGarminWorkout(deps.fetch, access, workoutId),
-    ).catch(() => console.error("[Garmin] envio: treino sem data não foi removido."));
+    await removeWorkout(deps, userId, workoutId);
     throw e;
   }
+  return workoutId;
+}
+
+async function removeWorkout(deps: GarminSessionDeps, userId: string, workoutId: number) {
+  await withGarminSync(deps, userId, "workouts", (access) =>
+    deleteGarminWorkout(deps.fetch, access, workoutId),
+  ).catch(() => console.error("[Garmin] envio: treino antigo ou sem data não foi removido."));
+}
+
+/**
+ * Envia uma única vez por atleta, data e treino. Se o conteúdo mudou (ou com
+ * `force`), o novo substitui o antigo na Garmin.
+ */
+export async function sendGarminWorkoutOnce(
+  deps: GarminSessionDeps & { sends: GarminSendStore },
+  send: GarminSendKey & { sentBy: string; force: boolean },
+  workout: GarminWorkout,
+): Promise<"sent" | "already" | "busy" | "unconfirmed"> {
+  const claim = await deps.sends.claim({ ...send, hash: garminWorkoutHash(workout) });
+  if (!claim.claimed)
+    return claim.status === "sent"
+      ? "already"
+      : claim.status === "unconfirmed"
+        ? "unconfirmed"
+        : "busy";
+  let workoutId: number;
+  try {
+    workoutId = await sendGarminWorkout(deps, send.userId, workout, send.date);
+  } catch (e) {
+    const unsure = e instanceof GarminApiError && e.status === null;
+    await deps.sends.finish(send, { status: unsure ? "unconfirmed" : "failed" });
+    throw e;
+  }
+  await deps.sends.finish(send, { status: "sent", workoutId });
+  if (claim.previousId !== null) await removeWorkout(deps, send.userId, claim.previousId);
+  return "sent";
 }

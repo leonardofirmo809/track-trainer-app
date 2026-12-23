@@ -24,6 +24,7 @@ import {
   handleGarminWebhook,
   isGarminWebhookKey,
 } from "../../src/lib/garmin-webhook.server.ts";
+import type { GarminRun } from "../../src/lib/garmin-activities.ts";
 import { createGarminMemoryStore } from "../support/garmin-memory-store.ts";
 import { createGarminMock } from "../support/garmin-mock.ts";
 
@@ -42,10 +43,18 @@ async function setup() {
   });
   const memory = createGarminMemoryStore();
   const calls: string[] = [];
-  const control: { fail?: Fail } = {};
+  const control: { fail?: Fail; saveFails?: boolean } = {};
+  const saved: { userId: string; run: GarminRun }[] = [];
   const deps = {
     config: await loadGarminConfig(env),
     store: memory.store,
+    activities: {
+      async save(userId: string, run: GarminRun) {
+        if (control.saveFails) throw new Error("banco fora do ar");
+        saved.push({ userId, run });
+        return true;
+      },
+    },
     sleep: () => new Promise<void>((r) => setTimeout(r, 1)),
     fetch: async (url: string, init: RequestInit) => {
       const grant = new URLSearchParams(String(init.body ?? "")).get("grant_type");
@@ -75,7 +84,19 @@ async function setup() {
   const sync = (user: string) =>
     withGarminSync(deps, user, "activities", (t) => getGarminPermissions(deps.fetch, t));
   const eventNames = () => memory.events.map((e) => e.event);
-  return { ...memory, garmin, deps, calls, control, connect, expire, refreshes, sync, eventNames };
+  return {
+    ...memory,
+    garmin,
+    saved,
+    deps,
+    calls,
+    control,
+    connect,
+    expire,
+    refreshes,
+    sync,
+    eventNames,
+  };
 }
 
 test("refresh: only within 10 minutes of expiry, and stores new encrypted tokens", async () => {
@@ -289,6 +310,46 @@ test("webhook permissions change trusts Garmin's answer, not the body", async ()
   t.control.fail = undefined;
   assert.deepEqual(await runGarminMaintenance(t.deps), { done: 1, failed: 0 });
   assert.equal(row.status, "connected");
+});
+
+test("webhook activities stores runs only for connected athletes who consented", async () => {
+  const t = await setup();
+  await t.connect("a");
+  await t.connect("b");
+  t.consents.set("b", new Set(["workouts"]));
+  const run = (userId: string, summaryId: string, activityType = "RUNNING") => ({
+    userId,
+    summaryId,
+    activityType,
+    activityId: 1,
+    startTimeInSeconds: 1_790_000_000,
+    durationInSeconds: 1800,
+  });
+  const send = (body: unknown) => handleGarminWebhook("activities", post(body), async () => t.deps);
+  const body = {
+    activities: [
+      run("garmin-a", "1"),
+      run("garmin-a", "2", "CYCLING"),
+      run("garmin-b", "3"),
+      run("garmin-desconhecido", "4"),
+    ],
+  };
+  assert.equal((await send(body)).status, 200);
+  assert.deepEqual(
+    t.saved.map((s) => [s.userId, s.run.summaryId]),
+    [["a", "1"]],
+  );
+  assert.equal(t.calls.length, 0, "não chama a Garmin");
+  assert.equal(
+    (await send({ activities: [{ userId: "garmin-a", callbackURL: "x" }] })).status,
+    400,
+  );
+  t.control.saveFails = true;
+  assert.equal((await send(body)).status, 503, "pede para a Garmin repetir");
+  await t.store.suspend("a");
+  t.control.saveFails = false;
+  assert.equal((await send(body)).status, 200);
+  assert.equal(t.saved.length, 1, "suspenso não recebe");
 });
 
 test("webhook rejects bad input before touching the database", async () => {

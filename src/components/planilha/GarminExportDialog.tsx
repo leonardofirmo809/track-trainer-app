@@ -3,9 +3,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { workoutToFitBlob, type WorkoutForFit } from "@/lib/planilha-fit-export";
+import type { TrainingPlanDistance } from "@/lib/training-plan-access";
 import { downloadBlob } from "@/lib/planilha-pdf-theme";
 import type { SavedZone } from "@/lib/planilha-pdf-theme";
-import { GarminSendPanel, useCanSendToGarmin } from "@/components/planilha/GarminSendPanel";
+import { GarminSendPanel, useGarminSendInfo } from "@/components/planilha/GarminSendPanel";
 import { CheckCircle2, ChevronLeft, Download, Watch } from "lucide-react";
 
 export type GarminSession = {
@@ -14,6 +15,8 @@ export type GarminSession = {
   dayLabel: string;
   workoutType: string;
   workout: WorkoutForFit;
+  /** Tempo e distância previstos na planilha. */
+  planned?: { minutes: number; meters: number } | null;
 };
 
 export type GarminWeek = {
@@ -28,11 +31,13 @@ type Props = {
   onClose: () => void;
   weeks: GarminWeek[];
   studentName: string;
-  distance: string;
+  distance: TrainingPlanDistance;
   studentId: string;
   zones: SavedZone[] | null;
   /** Editor avançado ativo: a grade desta tela não é a que o atleta segue. */
   customized: boolean;
+  /** Início do plano: data ou instante ISO. */
+  planStart: string | null;
 };
 
 // Remove accents, lowercase, replace non-alphanumeric with hyphens
@@ -77,8 +82,8 @@ function SessionList({ sessions, onDownload }: {
   );
 }
 
-export function GarminExportDialog({ open, onClose, weeks, studentName, distance, studentId, zones, customized }: Props) {
-  const canSend = useCanSendToGarmin(studentId, open);
+export function GarminExportDialog({ open, onClose, weeks, studentName, distance, studentId, zones, customized, planStart }: Props) {
+  const sendInfo = useGarminSendInfo(studentId, open).data;
   const [weekIdx, setWeekIdx] = useState(0);
   const [step, setStep] = useState<Step>("main");
   const [downloading, setDownloading] = useState(false);
@@ -109,7 +114,7 @@ export function GarminExportDialog({ open, onClose, weeks, studentName, distance
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-sm sm:max-w-md">
+      <DialogContent className="max-w-sm sm:max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Exportar para Garmin</DialogTitle>
         </DialogHeader>
@@ -119,7 +124,7 @@ export function GarminExportDialog({ open, onClose, weeks, studentName, distance
             <span className="text-sm text-muted-foreground shrink-0">Semana:</span>
             <Select
               value={String(weekIdx)}
-              onValueChange={(v) => { setWeekIdx(Number(v)); setStep("main"); }}
+              onValueChange={(v) => { setWeekIdx(Number(v)); if (step !== "send") setStep("main"); }}
             >
               <SelectTrigger className="flex-1">
                 <SelectValue />
@@ -137,10 +142,17 @@ export function GarminExportDialog({ open, onClose, weeks, studentName, distance
 
         {step === "main" && week && (
           <div className="space-y-4">
-            {canSend && (
+            {sendInfo?.state === "ready" && (
               <Button className="w-full" onClick={() => setStep("send")}>
-                <Watch className="mr-2 size-4" /> Enviar para o meu Garmin
+                <Watch className="mr-2 size-4" />
+                {sendInfo.self ? "Enviar para o meu Garmin" : "Enviar para o Garmin do atleta"}
               </Button>
+            )}
+            {sendInfo?.state === "not_ready" && (
+              <p className="rounded-md border bg-muted/40 p-3 text-sm text-muted-foreground">
+                Para enviar direto ao relógio, o atleta precisa abrir <strong>Minha conta</strong>,
+                conectar a Garmin e permitir que a assessoria envie treinos.
+              </p>
             )}
             <p className="text-sm text-muted-foreground">
               Cada arquivo <span className="font-mono text-foreground">.FIT</span> representa uma sessão de treino individual. Você quer baixar todos os treinos desta semana?
@@ -169,11 +181,14 @@ export function GarminExportDialog({ open, onClose, weeks, studentName, distance
           </div>
         )}
 
-        {step === "send" && week && (
+        {step === "send" && week && sendInfo?.state === "ready" && (
           <div className="space-y-3">
             <GarminSendPanel
-              key={week.weekNum}
-              sessions={week.sessions}
+              info={sendInfo}
+              distance={distance}
+              weeks={weeks}
+              weekIdx={weekIdx}
+              planStart={planStart}
               studentId={studentId}
               zones={zones}
               customized={customized}

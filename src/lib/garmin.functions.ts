@@ -15,19 +15,24 @@ import {
   isGarminEnabledFor,
 } from "@/lib/garmin-feature";
 import { loadGarminConfig, startGarminOAuth } from "@/lib/garmin-oauth.server";
+import { assertCanManageStudentTraining } from "@/lib/company-permissions.server";
+import { TRAINING_PLAN_DISTANCES } from "@/lib/training-plan-access";
 import { garminDeps } from "@/lib/garmin-deps.server";
 import { GarminApiError } from "@/lib/garmin-api.server";
 import {
   GarminEndedError,
   GarminNotAllowedError,
   disconnectGarmin,
+  isGarminSyncAllowed,
 } from "@/lib/garmin-session.server";
-import { garminWorkoutInput, toGarminWorkout } from "@/lib/garmin-workout";
-import { sendGarminWorkout } from "@/lib/garmin-workout-send.server";
+import { garminWorkoutInput, garminWorkoutKey, toGarminWorkout } from "@/lib/garmin-workout";
+import { sendGarminWorkoutOnce, type GarminSendStatus } from "@/lib/garmin-workout-send.server";
 import {
+  createGarminSendStore,
   createGarminStore,
   replaceGarminConsents,
   revokeGarminConsent,
+  setGarminCompanyPermission,
 } from "@/lib/garmin-store.server";
 
 // As tabelas garmin_* ainda não estão nos tipos gerados do Supabase.
@@ -40,11 +45,35 @@ const todayInBrazil = () =>
 async function getOwnStudent(userId: string) {
   const { data, error } = await supabaseAdmin
     .from("students")
-    .select("id, birth_date")
+    .select("id, birth_date, company_id")
     .eq("user_id", userId)
     .maybeSingle();
   if (error) throw new Response("Erro ao carregar seu cadastro.", { status: 500 });
   return data;
+}
+
+/** Assessoria atual do atleta e o que ele permitiu a ela. */
+async function getCompanyPermissions(userId: string, companyId: string | null) {
+  if (!companyId) return null;
+  const [company, authorizations] = await Promise.all([
+    supabaseAdmin.from("companies").select("name").eq("id", companyId).maybeSingle(),
+    db
+      .from("garmin_company_authorizations")
+      .select("purpose")
+      .eq("user_id", userId)
+      .eq("company_id", companyId)
+      .is("revoked_at", null),
+  ]);
+  if (company.error || authorizations.error)
+    throw new Response("Erro ao verificar a autorização da assessoria.", { status: 500 });
+  const allowed = (authorizations.data as { purpose: string }[]).map((a) => a.purpose);
+  return company.data
+    ? {
+        name: company.data.name,
+        workouts: allowed.includes("workouts"),
+        data: allowed.includes("data"),
+      }
+    : null;
 }
 
 // ── getGarminStatus ───────────────────────────────────────────────────────────
@@ -87,7 +116,7 @@ export const getGarminStatus = createServerFn({ method: "GET" })
     return {
       available: true as const,
       connected: true as const,
-      studentId: student.id,
+      company: await getCompanyPermissions(userId, student.company_id),
       connectedAt: row.connected_at as string,
       state: (row.disconnect_requested_at ? "leaving" : row.status) as
         | "connected"
@@ -226,13 +255,163 @@ export const revokeGarminPurpose = createServerFn({ method: "POST" })
     }
   });
 
+// ── setCoachPermission ────────────────────────────────────────────────────────
+// O atleta permite que a assessoria atual envie treinos ("workouts") ou veja as
+// corridas ("data"). Uma não libera a outra.
+
+export const setCoachPermission = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    z.object({ permission: z.enum(["workouts", "data"]), allowed: z.boolean() }).parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { userId } = context;
+    const student = await getOwnStudent(userId);
+    if (data.allowed && !student?.company_id)
+      throw new Response("Você não está vinculado a uma assessoria.", { status: 400 });
+    const purpose = data.permission === "data" ? "activities" : "workouts";
+    try {
+      if (data.allowed && !(await isGarminSyncAllowed(createGarminStore(db), userId, purpose)))
+        throw new Response("Conecte a Garmin com esta autorização marcada primeiro.", {
+          status: 409,
+        });
+      await setGarminCompanyPermission(
+        db,
+        userId,
+        data.permission,
+        data.allowed ? student!.company_id : null,
+      );
+      return { allowed: data.allowed };
+    } catch (e) {
+      if (e instanceof Response) throw e;
+      console.error("[Garmin] assessoria:", e instanceof Error ? e.message : "erro desconhecido");
+      throw new Response("Não foi possível salvar. Tente novamente.", { status: 503 });
+    }
+  });
+
+// ── getGarminRuns ─────────────────────────────────────────────────────────────
+// Corridas recebidas, para o atleta ou para a assessoria que ele autorizou.
+
+const RUNS_DAYS = 28;
+
+export const getGarminRuns = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ studentId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { userId } = context;
+    const student = await assertCanManageStudentTraining(data.studentId, userId, true);
+    const athleteId = student.user_id;
+    if (!athleteId || !isGarminEnabledFor(athleteId, process.env.GARMIN_TEST_USER_IDS))
+      return { state: "hidden" as const };
+    const { data: canView, error: viewError } = await db.rpc("garmin_user_can_view", {
+      _viewer: userId,
+      _athlete: athleteId,
+      _purpose: "activities",
+    });
+    if (viewError) throw new Response("Erro ao verificar a permissão.", { status: 500 });
+    // A assessoria não fica sabendo qual das condições falta.
+    if (
+      canView !== true ||
+      !(await isGarminSyncAllowed(createGarminStore(db), athleteId, "activities"))
+    )
+      return { state: athleteId === userId ? ("hidden" as const) : ("not_allowed" as const) };
+
+    const since = new Date(Date.now() - RUNS_DAYS * 86_400_000).toISOString().slice(0, 10);
+    const { data: rows, error } = await db
+      .from("garmin_activities")
+      .select(
+        "summary_id, local_date, duration_seconds, distance_meters, avg_heart_rate, is_manual",
+      )
+      .eq("user_id", athleteId)
+      .gte("local_date", since)
+      .order("started_at", { ascending: false });
+    if (error) throw new Response("Erro ao carregar as corridas.", { status: 500 });
+    return {
+      state: "ready" as const,
+      runs: (
+        rows as {
+          summary_id: string;
+          local_date: string;
+          duration_seconds: number;
+          distance_meters: number | null;
+          avg_heart_rate: number | null;
+          is_manual: boolean;
+        }[]
+      ).map((r) => ({
+        id: r.summary_id,
+        date: r.local_date,
+        durationSeconds: r.duration_seconds,
+        distanceMeters: r.distance_meters === null ? null : Number(r.distance_meters),
+        avgHeartRate: r.avg_heart_rate,
+        manual: r.is_manual,
+      })),
+    };
+  });
+
+// ── getGarminSendInfo ─────────────────────────────────────────────────────────
+// Para o botão de envio na planilha, do atleta ou da assessoria.
+
+async function canSendTo(senderId: string, athleteId: string): Promise<boolean> {
+  const { data, error } = await db.rpc("garmin_user_can_send", {
+    _sender: senderId,
+    _athlete: athleteId,
+  });
+  if (error) throw new Response("Erro ao verificar a permissão de envio.", { status: 500 });
+  return data === true;
+}
+
+export const getGarminSendInfo = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => z.object({ studentId: z.string().uuid() }).parse(input))
+  .handler(async ({ data, context }) => {
+    const { userId } = context;
+    const student = await assertCanManageStudentTraining(data.studentId, userId, true);
+    const athleteId = student.user_id;
+    if (!athleteId || !isGarminEnabledFor(athleteId, process.env.GARMIN_TEST_USER_IDS))
+      return { state: "hidden" as const };
+    const self = athleteId === userId;
+    // A assessoria não fica sabendo qual das condições falta.
+    if (
+      !(await canSendTo(userId, athleteId)) ||
+      !(await isGarminSyncAllowed(createGarminStore(db), athleteId, "workouts"))
+    )
+      return self ? { state: "hidden" as const } : { state: "not_ready" as const };
+
+    const { data: sends, error } = await db
+      .from("garmin_workout_sends")
+      .select("workout_date, workout_key, content_hash, status")
+      .eq("user_id", athleteId)
+      .gte("workout_date", todayInBrazil());
+    if (error) throw new Response("Erro ao carregar os envios.", { status: 500 });
+    return {
+      state: "ready" as const,
+      self,
+      sends: (
+        sends as {
+          workout_date: string;
+          workout_key: string;
+          content_hash: string;
+          status: GarminSendStatus;
+        }[]
+      ).map((s) => ({
+        date: s.workout_date,
+        key: s.workout_key,
+        hash: s.content_hash,
+        status: s.status,
+      })),
+    };
+  });
+
 // ── sendWorkoutToGarmin ───────────────────────────────────────────────────────
-// O atleta envia um treino da própria planilha para a própria conta Garmin.
+// O atleta, ou a assessoria que ele autorizou, envia um treino da planilha.
 
 const sendSchema = z.object({
   studentId: z.string().uuid(),
   date: z.string().date(),
+  distance: z.enum(TRAINING_PLAN_DISTANCES),
   workout: garminWorkoutInput,
+  /** Repete mesmo já enviado; o novo substitui o antigo. */
+  force: z.boolean().default(false),
 });
 
 export const sendWorkoutToGarmin = createServerFn({ method: "POST" })
@@ -240,36 +419,52 @@ export const sendWorkoutToGarmin = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => sendSchema.parse(input))
   .handler(async ({ data, context }) => {
     const { userId } = context;
-    if (!isGarminEnabledFor(userId, process.env.GARMIN_TEST_USER_IDS))
+    const student = await assertCanManageStudentTraining(data.studentId, userId, true);
+    const athleteId = student.user_id;
+    if (!athleteId || !isGarminEnabledFor(athleteId, process.env.GARMIN_TEST_USER_IDS))
       throw new Response(GARMIN_UNAVAILABLE_MESSAGE, { status: 403 });
-    // Treinador não envia por aqui: falta a autorização do atleta à assessoria.
-    const student = await getOwnStudent(userId);
-    if (student?.id !== data.studentId)
-      throw new Response("Só o próprio atleta pode enviar treinos para o Garmin.", { status: 403 });
+    const self = athleteId === userId;
+    if (!(await canSendTo(userId, athleteId)))
+      throw new Response(ATHLETE_NOT_READY, { status: 403 });
     if (data.date < todayInBrazil())
       throw new Response("Escolha a data de hoje ou uma data futura.", { status: 400 });
 
+    let result;
     try {
-      await sendGarminWorkout(await garminDeps(), userId, toGarminWorkout(data.workout), data.date);
-      return { sent: true as const };
+      result = await sendGarminWorkoutOnce(
+        { ...(await garminDeps()), sends: createGarminSendStore(db) },
+        {
+          userId: athleteId,
+          date: data.date,
+          key: garminWorkoutKey(data.distance, data.workout.code),
+          sentBy: userId,
+          force: data.force,
+        },
+        toGarminWorkout(data.workout),
+      );
     } catch (e) {
       console.error("[Garmin] envio:", e instanceof Error ? e.message : "erro desconhecido");
-      if (e instanceof GarminNotAllowedError)
-        throw new Response("Autorize o envio de treinos em Minha conta para continuar.", {
-          status: 403,
-        });
-      if (e instanceof GarminEndedError)
-        throw new Response("Sua conexão com a Garmin terminou. Conecte de novo em Minha conta.", {
-          status: 409,
-        });
-      // Sem resposta: o treino pode ter chegado. Reenviar às cegas duplicaria.
-      if (e instanceof GarminApiError && e.status === null)
+      if (e instanceof GarminNotAllowedError || e instanceof GarminEndedError)
         throw new Response(
-          "A Garmin não confirmou o envio. Veja no Garmin Connect se o treino chegou antes de tentar de novo.",
-          { status: 502 },
+          self
+            ? "Confira em Minha conta se a Garmin está conectada e com o envio de treinos autorizado."
+            : ATHLETE_NOT_READY,
+          { status: 409 },
         );
+      if (e instanceof GarminApiError && e.status === null)
+        throw new Response(SEND_UNCONFIRMED, { status: 502 });
       throw new Response("A Garmin não aceitou o treino. Tente novamente mais tarde.", {
         status: 502,
       });
     }
+    if (result === "unconfirmed") throw new Response(SEND_UNCONFIRMED, { status: 409 });
+    if (result === "busy")
+      throw new Response("Este treino já está sendo enviado. Aguarde um pouco.", { status: 409 });
+    return { result };
   });
+
+const ATHLETE_NOT_READY =
+  "O atleta precisa conectar a Garmin e autorizar a assessoria em Minha conta.";
+// O treino pode ter chegado: repetir às cegas duplicaria.
+const SEND_UNCONFIRMED =
+  "A Garmin não confirmou um dos treinos. Veja no Garmin Connect se ele chegou; se não, use “Enviar de novo”.";

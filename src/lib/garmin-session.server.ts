@@ -213,6 +213,20 @@ async function withAccess<T>(
   }
 }
 
+/** Conexão ativa, permissão na Garmin e consentimento, os três ao mesmo tempo. */
+export async function isGarminSyncAllowed(
+  store: Pick<GarminSessionStore, "getLive" | "hasConsent">,
+  userId: string,
+  purpose: GarminPurpose,
+): Promise<boolean> {
+  const row = await store.getLive(userId);
+  return (
+    row?.status === "connected" &&
+    row.permissions.includes(GARMIN_PERMISSION_FOR[purpose]) &&
+    (await store.hasConsent(userId, purpose))
+  );
+}
+
 /**
  * ÚNICA porta para buscar ou enviar dados do atleta. Confere conexão, permissão
  * e consentimento imediatamente antes de cada chamada, inclusive após renovar.
@@ -224,12 +238,7 @@ export async function withGarminSync<T>(
   run: (access: string) => Promise<T>,
 ): Promise<T> {
   const assertAllowed = async () => {
-    const row = await deps.store.getLive(userId);
-    if (
-      row?.status !== "connected" ||
-      !row.permissions.includes(GARMIN_PERMISSION_FOR[purpose]) ||
-      !(await deps.store.hasConsent(userId, purpose))
-    )
+    if (!(await isGarminSyncAllowed(deps.store, userId, purpose)))
       throw new GarminNotAllowedError();
   };
   await assertAllowed();

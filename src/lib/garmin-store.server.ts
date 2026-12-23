@@ -3,6 +3,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { GarminSealedTokens, GarminStore } from "./garmin-oauth.server.ts";
 import type { GarminLiveConnection, GarminSessionStore } from "./garmin-session.server.ts";
+import type { GarminWebhookDeps } from "./garmin-webhook.server.ts";
+import type { GarminSendStore } from "./garmin-workout-send.server.ts";
 import { GARMIN_CONSENT_VERSION, type GarminPurpose } from "./garmin-consent.ts";
 
 // As tabelas garmin_* ainda não estão nos tipos gerados do Supabase.
@@ -258,4 +260,86 @@ export async function replaceGarminConsents(
     })),
   );
   check("gravar consentimentos", error);
+}
+
+export function createGarminSendStore(db: Db): GarminSendStore {
+  return {
+    async claim(s) {
+      const { data, error } = await db
+        .rpc("garmin_claim_send", {
+          _user: s.userId,
+          _date: s.date,
+          _key: s.key,
+          _hash: s.hash,
+          _by: s.sentBy,
+          _force: s.force,
+        })
+        .single();
+      check("reservar envio", error);
+      const row = data as {
+        claimed: boolean;
+        current_status: "sending" | "sent" | "unconfirmed" | "failed";
+        previous_workout_id: number | null;
+      };
+      return {
+        claimed: row.claimed,
+        status: row.current_status,
+        previousId: row.previous_workout_id,
+      };
+    },
+    async finish(s, result) {
+      const { error } = await db
+        .from("garmin_workout_sends")
+        .update({
+          status: result.status,
+          updated_at: new Date().toISOString(),
+          ...(result.status === "sent" ? { garmin_workout_id: result.workoutId } : {}),
+        })
+        .eq("user_id", s.userId)
+        .eq("workout_date", s.date)
+        .eq("workout_key", s.key);
+      check("registrar envio", error);
+    },
+  };
+}
+
+export function createGarminActivityStore(db: Db): GarminWebhookDeps["activities"] {
+  return {
+    async save(userId, run) {
+      const { data, error } = await db.rpc("garmin_save_activity", {
+        _user: userId,
+        _summary_id: run.summaryId,
+        _type: run.type,
+        _started_at: run.startedAt,
+        _local_date: run.localDate,
+        _duration: run.durationSeconds,
+        _distance: run.distanceMeters,
+        _heart_rate: run.avgHeartRate,
+        _manual: run.manual,
+      });
+      check("gravar corrida", error);
+      return data === true;
+    },
+  };
+}
+
+/** Autoriza (companyId) ou retira (null) uma permissão dada à assessoria. */
+export async function setGarminCompanyPermission(
+  db: Db,
+  userId: string,
+  purpose: "data" | "workouts",
+  companyId: string | null,
+) {
+  const { error } = await db
+    .from("garmin_company_authorizations")
+    .update({ revoked_at: new Date().toISOString() })
+    .eq("user_id", userId)
+    .eq("purpose", purpose)
+    .is("revoked_at", null);
+  check("retirar autorização da assessoria", error);
+  if (!companyId) return;
+  const granted = await db
+    .from("garmin_company_authorizations")
+    .insert({ user_id: userId, company_id: companyId, purpose });
+  check("autorizar assessoria", granted.error);
 }

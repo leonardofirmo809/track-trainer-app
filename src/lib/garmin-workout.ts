@@ -148,3 +148,48 @@ export function nextDateFor(dayCode: string, today: string): string {
   if (wanted >= 0) date.setUTCDate(date.getUTCDate() + ((wanted - date.getUTCDay() + 7) % 7));
   return date.toISOString().slice(0, 10);
 }
+
+const addDays = (date: string, days: number) => {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+
+/**
+ * Data de um treino no ciclo atual do plano: a semana 1 começa na segunda-feira
+ * da semana de início e o ciclo de `cycleWeeks` semanas se repete.
+ * `start` é uma data (AAAA-MM-DD) ou um instante ISO. Pode cair no passado.
+ */
+export function planDateFor(
+  session: { weekNum: number; dayCode: string },
+  start: string,
+  today: string,
+  cycleWeeks = 4,
+): string {
+  const day =
+    start.length === 10
+      ? start
+      : new Date(start).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
+  const fromMonday = (d: number) => (d + 6) % 7;
+  const monday = addDays(day, -fromMonday(new Date(`${day}T00:00:00Z`).getUTCDay()));
+  const elapsed = (Date.parse(today) - Date.parse(monday)) / 86_400_000;
+  const cycle = Math.max(0, Math.floor(elapsed / (cycleWeeks * 7)));
+  return addDays(
+    monday,
+    (cycle * cycleWeeks + session.weekNum - 1) * 7 + fromMonday(DAYS.indexOf(session.dayCode)),
+  );
+}
+
+/** Resumo curto do conteúdo, igual no navegador e no servidor. Não é segurança. */
+export function garminWorkoutHash(workout: GarminWorkout): string {
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (const char of JSON.stringify(workout)) {
+    const code = char.codePointAt(0)!;
+    a = Math.imul(a ^ code, 2654435761);
+    b = Math.imul(b ^ code, 1597334677);
+  }
+  return (a >>> 0).toString(16).padStart(8, "0") + (b >>> 0).toString(16).padStart(8, "0");
+}
+
+export const garminWorkoutKey = (distance: string, code: string) => `${distance}:${code}`;

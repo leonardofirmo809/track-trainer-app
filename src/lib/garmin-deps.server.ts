@@ -2,12 +2,13 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { loadGarminConfig } from "@/lib/garmin-oauth.server";
 import { runGarminMaintenance } from "@/lib/garmin-session.server";
-import { createGarminStore } from "@/lib/garmin-store.server";
+import { createGarminActivityStore, createGarminStore } from "@/lib/garmin-store.server";
 
 export async function garminDeps() {
   return {
     config: await loadGarminConfig(process.env),
     store: createGarminStore(supabaseAdmin),
+    activities: createGarminActivityStore(supabaseAdmin),
     fetch: (url: string, init: RequestInit) => fetch(url, init),
   };
 }

@@ -7,8 +7,17 @@ import { registerHooks } from "node:module";
 import { GARMIN_SCHEDULE_URL, GARMIN_WORKOUT_URL } from "../../src/lib/garmin-api.server.ts";
 import { loadGarminConfig, sealGarminTokens } from "../../src/lib/garmin-oauth.server.ts";
 import { GarminNotAllowedError } from "../../src/lib/garmin-session.server.ts";
-import { garminWorkoutInput, nextDateFor, toGarminWorkout } from "../../src/lib/garmin-workout.ts";
-import { sendGarminWorkout } from "../../src/lib/garmin-workout-send.server.ts";
+import {
+  garminWorkoutInput,
+  nextDateFor,
+  planDateFor,
+  toGarminWorkout,
+} from "../../src/lib/garmin-workout.ts";
+import {
+  sendGarminWorkout,
+  sendGarminWorkoutOnce,
+  type GarminSendStatus,
+} from "../../src/lib/garmin-workout-send.server.ts";
 import { createGarminMemoryStore } from "../support/garmin-memory-store.ts";
 
 const input = garminWorkoutInput.parse({
@@ -79,6 +88,22 @@ test("next date includes today and crosses the year", () => {
   assert.equal(nextDateFor("TER", "2026-12-30"), "2027-01-05");
 });
 
+test("plan dates: week 1 starts on the Monday of the start week, cycle repeats", () => {
+  const at = (weekNum: number, dayCode: string, start: string, today: string) =>
+    planDateFor({ weekNum, dayCode }, start, today);
+  assert.equal(at(1, "TER", "2026-12-23", "2026-12-23"), "2026-12-22");
+  assert.equal(at(1, "DOM", "2026-12-23", "2026-12-23"), "2026-12-27");
+  assert.equal(at(4, "SAB", "2026-12-23", "2026-12-23"), "2027-01-16");
+  // Início numa segunda e num domingo.
+  assert.equal(at(1, "SEG", "2026-12-28", "2026-12-23"), "2026-12-28");
+  assert.equal(at(1, "SEG", "2026-12-27", "2026-12-23"), "2026-12-21");
+  // Último dia do ciclo e primeiro do seguinte.
+  assert.equal(at(1, "SEG", "2026-12-23", "2027-01-17"), "2026-12-21");
+  assert.equal(at(1, "SEG", "2026-12-23", "2027-01-18"), "2027-01-18");
+  // Instante: 01h UTC de segunda ainda é domingo no Brasil.
+  assert.equal(at(1, "SEG", "2026-12-28T01:00:00+00:00", "2026-12-28"), "2026-12-21");
+});
+
 async function setup() {
   const config = await loadGarminConfig({
     GARMIN_CLIENT_ID: "cliente-ficticio",
@@ -146,4 +171,71 @@ test("send: nothing reaches Garmin without the workouts consent", async () => {
     GarminNotAllowedError,
   );
   assert.equal(t.calls.length, 0);
+});
+
+/** Mesma regra de garmin_claim_send, conferida no banco em garmin_coach_sending.sql. */
+function memorySends() {
+  const rows = new Map<string, { hash: string; status: GarminSendStatus; id: number | null }>();
+  return {
+    rows,
+    async claim(s: { date: string; key: string; hash: string; force: boolean }) {
+      const id = `${s.date}|${s.key}`;
+      const row = rows.get(id);
+      const free =
+        !row ||
+        row.status === "failed" ||
+        (row.status === "sent" && (row.hash !== s.hash || s.force)) ||
+        (row.status === "unconfirmed" && s.force);
+      if (!free) return { claimed: false, status: row.status, previousId: row.id };
+      rows.set(id, { hash: s.hash, status: "sending", id: row?.id ?? null });
+      return { claimed: true, status: "sending" as const, previousId: row?.id ?? null };
+    },
+    async finish(
+      s: { date: string; key: string },
+      r: { status: "sent"; workoutId: number } | { status: "unconfirmed" | "failed" },
+    ) {
+      const row = rows.get(`${s.date}|${s.key}`)!;
+      row.status = r.status;
+      if (r.status === "sent") row.id = r.workoutId;
+    },
+  };
+}
+
+test("send once: coach and athlete do not duplicate, a changed workout replaces the old", async () => {
+  const t = await setup();
+  const deps = { ...t.deps, sends: memorySends() };
+  const send = { userId: "a", date: "2026-12-24", key: "10km:T1", sentBy: "coach", force: false };
+  const workout = toGarminWorkout(input);
+  assert.equal(await sendGarminWorkoutOnce(deps, send, workout), "sent");
+  t.calls.length = 0;
+  assert.equal(await sendGarminWorkoutOnce(deps, { ...send, sentBy: "a" }, workout), "already");
+  assert.equal(t.calls.length, 0);
+  const changed = { ...workout, steps: workout.steps.slice(1) };
+  assert.equal(await sendGarminWorkoutOnce(deps, send, changed), "sent");
+  assert.deepEqual(
+    t.calls.map((c) => c.route),
+    [
+      `POST ${GARMIN_WORKOUT_URL}`,
+      `POST ${GARMIN_SCHEDULE_URL}`,
+      `DELETE ${GARMIN_WORKOUT_URL}/77`,
+    ],
+  );
+});
+
+test("send once: a refusal can be retried, a missing answer only on request", async () => {
+  const t = await setup();
+  const deps = { ...t.deps, sends: memorySends() };
+  const send = { userId: "a", date: "2026-12-24", key: "10km:T1", sentBy: "a", force: false };
+  const workout = toGarminWorkout(input);
+  t.control.scheduleStatus = 500;
+  await assert.rejects(sendGarminWorkoutOnce(deps, send, workout));
+  t.control.scheduleStatus = 200;
+  const answer = deps.fetch;
+  deps.fetch = async () => {
+    throw new Error("sem rede");
+  };
+  await assert.rejects(sendGarminWorkoutOnce(deps, send, workout), { status: null });
+  deps.fetch = answer;
+  assert.equal(await sendGarminWorkoutOnce(deps, send, workout), "unconfirmed");
+  assert.equal(await sendGarminWorkoutOnce(deps, { ...send, force: true }, workout), "sent");
 });

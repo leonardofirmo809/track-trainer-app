@@ -116,7 +116,7 @@ export async function deleteGarminRegistration(fetch: GarminFetch, access: strin
 }
 
 // ── Training API (training-api-workouts.json) ─────────────────────────────────
-// A CONFIRMAR antes de produção: o arquivo dá o servidor ".../training-api/workout"
+// Confirmado em 2026-12-23 com um envio real. O arquivo dá o servidor ".../training-api/workout"
 // e os caminhos "/workout" e "/schedule". Juntar ao pé da letra repetiria
 // "workout"; aqui o trecho repetido do servidor foi tratado como o próprio caminho.
 export const GARMIN_WORKOUT_URL = "https://apis.garmin.com/training-api/workout";

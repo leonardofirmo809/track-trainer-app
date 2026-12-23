@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { Home, ChevronRight, Save, Settings2, AlertTriangle, Download, Clock, Route as RouteIcon } from "lucide-react";
 import { useCoachBranding } from "@/lib/use-coach-branding";
 import { generatePlanilha5kmPdf, downloadBlob } from "@/lib/planilha-5km-pdf";
+import { CompletedRuns } from "@/components/planilha/CompletedRuns";
 import { GarminExportDialog, type GarminWeek, type GarminSession } from "@/components/planilha/GarminExportDialog";
 import { getStats, formatHm, formatKm, formatKm2, formatHms } from "@/lib/planilha-5km-volumes";
 import { computeWorkoutTotals, computePhaseTotals, type PhaseTotals } from "@/lib/planilha-5km-zone-distribution";
@@ -190,18 +191,20 @@ function Planilha5kmPage() {
       const sessions: GarminSession[] = [];
       for (const a of wk.assignments) {
         if (a.workout) {
+          const stat = getStats(level, phase, wi, a.workout.code);
           sessions.push({
             sessionIdx: ++idx,
             dayCode: a.day,
             dayLabel: DAY_FULL[a.day],
             workoutType: a.workout.type,
             workout: a.workout as unknown as GarminSession["workout"],
+            planned: stat ? { minutes: stat.durationMin, meters: stat.volumeM } : null,
           });
         }
       }
       return { weekNum: wi + 1, sessions };
     }).filter((wk) => wk.sessions.length > 0);
-  }, [weeks]);
+  }, [weeks, level, phase]);
 
   const readOnly = dataQuery.data?.canEdit === false;
 
@@ -502,6 +505,15 @@ function Planilha5kmPage() {
         </Card>
       )}
 
+      {applied && weeks && (
+        <CompletedRuns
+          studentId={studentId}
+          weeks={garminWeeks}
+          customized={activeSource === "advanced"}
+          planStart={pdfStartDate ?? (dataQuery.data?.plan as { start_date?: string | null } | null)?.start_date ?? dataQuery.data?.plan?.created_at ?? null}
+        />
+      )}
+
       {/* Resumo por bloco de 4 semanas */}
       {applied && allPhasesBlocks && (
         <Card>
@@ -523,6 +535,7 @@ function Planilha5kmPage() {
         studentId={studentId}
         zones={zones}
         customized={activeSource === "advanced"}
+        planStart={pdfStartDate ?? (dataQuery.data?.plan as { start_date?: string | null } | null)?.start_date ?? dataQuery.data?.plan?.created_at ?? null}
       />
 
       {/* Modal detalhes */}

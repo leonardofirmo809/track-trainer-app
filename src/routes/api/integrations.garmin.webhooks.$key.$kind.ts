@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { garminDeps } from "@/lib/garmin-deps.server";
 import { handleGarminWebhook, isGarminWebhookKey } from "@/lib/garmin-webhook.server";
 
-// Webhooks COMMON da Garmin. kind: "deregistrations" ou "permissions".
+// Webhooks da Garmin. kind: "deregistrations", "permissions" ou "activities".
 // Não depende da chave geral da integração: enquanto houver alguém conectado,
 // um aviso de revogação precisa ser atendido, mesmo com novas conexões fechadas.
 export const Route = createFileRoute("/api/integrations/garmin/webhooks/$key/$kind")({

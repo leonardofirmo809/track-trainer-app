@@ -6,6 +6,7 @@ import {
   disconnectGarminAccount,
   getGarminStatus,
   revokeGarminPurpose,
+  setCoachPermission,
   startGarminConnection,
 } from "@/lib/garmin.functions";
 import {
@@ -38,6 +39,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 
 type Offered = (typeof GARMIN_OFFERED_PURPOSES)[number];
 
@@ -106,7 +108,11 @@ export function GarminCard({ outcome }: { outcome?: string }) {
             </p>
           )}
           {status.connected ? (
-            <ConnectedPanel state={status.state} active={status.activePurposes} />
+            <ConnectedPanel
+              state={status.state}
+              active={status.activePurposes}
+              company={status.company}
+            />
           ) : (
             <Button onClick={() => setOpen(true)}>Conectar Garmin</Button>
           )}
@@ -130,9 +136,11 @@ const STATE_TEXT = {
 function ConnectedPanel({
   state,
   active,
+  company,
 }: {
   state: keyof typeof STATE_TEXT;
   active: GarminPurpose[];
+  company: Company | null;
 }) {
   const qc = useQueryClient();
   // "all" = desconectar; uma finalidade = retirar só ela.
@@ -197,6 +205,12 @@ function ConnectedPanel({
           ))}
         </ul>
       )}
+      {state === "connected" && company && active.includes("workouts") && (
+        <CoachSwitch company={company} permission="workouts" />
+      )}
+      {state === "connected" && company && active.includes("activities") && (
+        <CoachSwitch company={company} permission="data" />
+      )}
       <Button size="sm" variant="outline" disabled={working} onClick={() => setConfirming("all")}>
         {state === "leaving" ? "Tentar de novo agora" : "Desconectar Garmin"}
       </Button>
@@ -228,6 +242,68 @@ function ConnectedPanel({
         </AlertDialogContent>
       </AlertDialog>
     </>
+  );
+}
+
+type Company = { name: string; workouts: boolean; data: boolean };
+
+const COACH_TEXT = {
+  workouts: {
+    title: "Permitir que minha assessoria envie treinos",
+    description:
+      "poderá colocar os treinos da sua planilha no seu Garmin. Isso não mostra suas atividades nem seus dados de saúde.",
+  },
+  data: {
+    title: "Permitir que minha assessoria veja minhas corridas",
+    description:
+      "verá data, duração, distância, ritmo e frequência cardíaca média (dado de saúde) das suas corridas. O trajeto não é guardado.",
+  },
+};
+
+function CoachSwitch({
+  company,
+  permission,
+}: {
+  company: Company;
+  permission: keyof typeof COACH_TEXT;
+}) {
+  const qc = useQueryClient();
+  const [saving, setSaving] = useState(false);
+
+  async function handleChange(allowed: boolean) {
+    setSaving(true);
+    try {
+      await setCoachPermission({ data: { permission, allowed } });
+      await qc.invalidateQueries({ queryKey: ["garmin-status"] });
+      toast.success(allowed ? "Assessoria autorizada." : "Autorização retirada.");
+    } catch (e) {
+      toast.error(
+        e instanceof Response
+          ? await e.text()
+          : e instanceof Error
+            ? e.message
+            : "Não foi possível salvar. Tente novamente.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="flex items-start justify-between gap-4 rounded-md border p-3">
+      <div>
+        <Label htmlFor={`garmin-coach-${permission}`}>{COACH_TEXT[permission].title}</Label>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {company.name} {COACH_TEXT[permission].description} Você pode desligar quando quiser.
+        </p>
+      </div>
+      <Switch
+        id={`garmin-coach-${permission}`}
+        checked={company[permission]}
+        disabled={saving}
+        onCheckedChange={handleChange}
+      />
+    </div>
   );
 }
 

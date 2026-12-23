@@ -1,4 +1,6 @@
-// Webhooks COMMON da Garmin: Deregistrations e User Permissions Change.
+// Webhooks da Garmin: Deregistrations, User Permissions Change e Activities.
+// "activities" espera os dados dentro do aviso (Push) e serve também para as
+// atividades manuais, que têm os mesmos campos (garmin-activities.ts).
 //
 // O guia público garante apenas que toda notificação traz o User ID; o corpo
 // exato não está nele. Então só o campo "userId" é lido, em qualquer nível, e
@@ -8,15 +10,24 @@
 // secreta na própria URL cadastrada no portal.
 import {
   handleGarminDeregistration,
+  isGarminSyncAllowed,
   refreshGarminPermissions,
   type GarminSessionDeps,
 } from "./garmin-session.server.ts";
+import { collectGarminRuns, type GarminRun } from "./garmin-activities.ts";
 import { hashGarminToken } from "./garmin-crypto.server.ts";
 
 const MAX_BODY = 1_000_000;
 const MAX_DEPTH = 6;
 
-export type GarminWebhookKind = "deregistrations" | "permissions";
+export type GarminWebhookKind = "deregistrations" | "permissions" | "activities";
+
+export type GarminWebhookDeps = GarminSessionDeps & {
+  activities: {
+    /** false se o atleta retirou o consentimento. Repetir só atualiza. */
+    save(userId: string, run: GarminRun): Promise<boolean>;
+  };
+};
 
 const reply = (status: number) =>
   new Response(null, { status, headers: { "Cache-Control": "no-store" } });
@@ -41,18 +52,21 @@ export async function isGarminWebhookKey(given: string, secret: string | undefin
 export async function handleGarminWebhook(
   kind: string,
   request: Request,
-  loadDeps: () => Promise<GarminSessionDeps>,
+  loadDeps: () => Promise<GarminWebhookDeps>,
 ): Promise<Response> {
-  if (kind !== "deregistrations" && kind !== "permissions") return reply(404);
+  if (kind !== "deregistrations" && kind !== "permissions" && kind !== "activities")
+    return reply(404);
   if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY) return reply(413);
   const text = await request.text();
   if (text.length > MAX_BODY) return reply(413);
-  let ids: Set<string>;
+  let body: unknown;
   try {
-    ids = collectGarminUserIds(JSON.parse(text));
+    body = JSON.parse(text);
   } catch {
     return reply(400);
   }
+  if (kind === "activities") return receiveRuns(body, loadDeps);
+  const ids = collectGarminUserIds(body);
   if (ids.size === 0) {
     console.error(`[Garmin] webhook ${kind}: nenhum userId no corpo.`);
     return reply(400);
@@ -75,5 +89,38 @@ export async function handleGarminWebhook(
     }
   }
   // Repetir é seguro: as duas operações são idempotentes.
+  return reply(failed ? 503 : 200);
+}
+
+async function receiveRuns(
+  body: unknown,
+  loadDeps: () => Promise<GarminWebhookDeps>,
+): Promise<Response> {
+  const { found, runs } = collectGarminRuns(body);
+  if (found === 0) {
+    // Provável aviso no modo Ping, sem os dados: o portal precisa estar em Push.
+    console.error("[Garmin] webhook activities: nenhuma atividade no corpo.");
+    return reply(400);
+  }
+  if (runs.length === 0) return reply(200);
+
+  const deps = await loadDeps();
+  const byAthlete = new Map<string, GarminRun[]>();
+  for (const run of runs)
+    byAthlete.set(run.garminUserId, [...(byAthlete.get(run.garminUserId) ?? []), run]);
+  let failed = 0;
+  for (const [garminUserId, own] of byAthlete) {
+    try {
+      const userId = await deps.store.findUserByGarminId(garminUserId);
+      if (!userId || !(await isGarminSyncAllowed(deps.store, userId, "activities"))) continue;
+      for (const run of own) if (!(await deps.activities.save(userId, run))) break;
+    } catch (e) {
+      failed++;
+      console.error(
+        "[Garmin] webhook activities:",
+        e instanceof Error ? e.message : "erro desconhecido",
+      );
+    }
+  }
   return reply(failed ? 503 : 200);
 }

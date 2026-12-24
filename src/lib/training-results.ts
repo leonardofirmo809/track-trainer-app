@@ -2,37 +2,52 @@
 // semana. Sem banco nem rede. Datas em AAAA-MM-DD.
 import type { CompletedRun } from "./garmin-activities.ts";
 import { addDays, planDay, planMonday, type PlanMove } from "./plan-moves.ts";
+import type { CalendarWorkout } from "./training-calendar.ts";
+import {
+  isExtra,
+  outcomeOf,
+  type LinkedRun,
+  type OutcomeStatus,
+  type Prescribed,
+} from "./training-match.ts";
 
 export type PlannedVolume = { minutes: number | null; meters: number | null };
 export type PlannedWorkout = PlannedVolume & {
   name: string;
   /** Data original de um treino adiantado. */
   from: string | null;
-  /** Tem corrida no dia ou foi marcado à mão como feito. */
-  done: boolean;
+  status: OutcomeStatus;
+  /** Dia da corrida deste treino, quando foi outro. */
+  ranOn: string | null;
 };
 export type ResultStatus =
   | "done"
+  | "partial"
   | "missed"
+  /** Há corrida no dia sem dizer de qual treino é. */
+  | "review"
   | "today"
   | "upcoming"
-  /** Corrida em dia sem treino. */
+  /** Corrida fora do previsto. */
   | "extra"
+  /** Corrida de um treino previsto para outro dia. */
+  | "otherDay"
   /** Sem corrida, mas elas ainda não chegavam nesse dia, ou quem vê não tem permissão. */
   | "unknown";
 export type ResultDay = {
   date: string;
   status: ResultStatus;
   planned: PlannedWorkout[];
-  runs: CompletedRun[];
+  runs: LinkedRun[];
 };
 export type ResultWeek = {
   monday: string;
   /** Do dia mais recente para o mais antigo. */
   days: ResultDay[];
   done: number;
-  /** Treinos da semana, fora os dias sem informação. */
+  /** Treinos da semana, fora os sem informação. */
   total: number;
+  extras: number;
   meters: number;
   seconds: number;
 };
@@ -41,24 +56,24 @@ export const RESULT_WEEKS = 4;
 export const resultsSince = (today: string) => addDays(planMonday(today), -7 * (RESULT_WEEKS - 1));
 
 export type PlanInput = {
+  /** "10km", "21km"... */
+  type: string;
   weeks: Parameters<typeof planDay<{ code: string; name: string }>>[0];
   start: string;
   end: string | null;
   moves: PlanMove[];
-  volume(from: string, session: { code: string; name: string }): PlannedVolume;
-};
-export type CalendarInput = PlannedVolume & {
-  date: string;
-  name: string;
-  from: string | null;
-  completed: boolean;
+  /** Minutos, metros e, se houver, as etapas de um treino na sua data original. */
+  detail(
+    from: string,
+    session: { code: string; name: string },
+  ): PlannedVolume & { measure: Prescribed["measure"]; workout?: CalendarWorkout };
 };
 
 /**
- * Treinos da planilha por dia, só do ciclo atual: antes dele a planilha era outra.
+ * Treino da planilha num dia, só do ciclo atual: antes dele a planilha era outra.
  * O cálculo do dia é o mesmo da página inicial do atleta.
  */
-function planWorkouts(plan: PlanInput, today: string, date: string): CalendarInput[] {
+function planWorkout(plan: PlanInput, today: string, date: string): Prescribed | null {
   const monday = planMonday(plan.start);
   const length = plan.weeks.length * 7;
   const elapsed = (Date.parse(today) - Date.parse(monday)) / 86_400_000;
@@ -67,68 +82,104 @@ function planWorkouts(plan: PlanInput, today: string, date: string): CalendarInp
     plan.start.length === 10
       ? plan.start
       : new Date(plan.start).toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
-  if (date < cycle || (plan.end && date > plan.end)) return [];
+  if (date < cycle || (plan.end && date > plan.end)) return null;
   const day = planDay(plan.weeks, plan.start, plan.moves, date);
-  if (!day || day.from < firstDay) return [];
-  return [
-    {
-      date,
-      name: day.session.name,
-      from: day.from === date ? null : day.from,
-      completed: false,
-      ...plan.volume(day.from, day.session),
-    },
-  ];
+  if (!day || day.from < firstDay) return null;
+  const { code, name } = day.session;
+  return {
+    ref: `plan:${plan.type}:${day.from}:${code}`,
+    planKey: `${plan.type}:${code}`,
+    date,
+    name,
+    from: day.from === date ? null : day.from,
+    completed: false,
+    source: "plan",
+    ...plan.detail(day.from, day.session),
+  };
+}
+
+/**
+ * O previsto de cada dia. Semana com treino no calendário segue só o calendário: ele
+ * pode ter sido montado a partir da planilha, e somar os dois contaria em dobro.
+ */
+export function prescribed(input: {
+  plan: PlanInput | null;
+  calendar: Prescribed[];
+  today: string;
+  from: string;
+  to: string;
+}): Prescribed[] {
+  const { plan, calendar, today, from, to } = input;
+  const inCalendar = new Set(calendar.map((c) => planMonday(c.date)));
+  const out: Prescribed[] = [];
+  for (let date = from; date <= to; date = addDays(date, 1)) {
+    out.push(...calendar.filter((c) => c.date === date));
+    const item = plan && !inCalendar.has(planMonday(date)) ? planWorkout(plan, today, date) : null;
+    if (item) out.push(item);
+  }
+  return out;
+}
+
+function dayStatus(
+  date: string,
+  today: string,
+  planned: PlannedWorkout[],
+  runs: LinkedRun[],
+): ResultStatus {
+  if (planned.length === 0) return runs.some(isExtra) ? "extra" : "otherDay";
+  const has = (s: OutcomeStatus) => planned.some((p) => p.status === s);
+  if (planned.every((p) => p.status === "done" || p.status === "partial"))
+    return has("partial") ? "partial" : "done";
+  if (has("review")) return "review";
+  if (has("planned")) return date > today ? "upcoming" : "today";
+  return has("missed") ? "missed" : "unknown";
 }
 
 export function buildResults(input: {
   today: string;
-  plan: PlanInput | null;
-  calendar: CalendarInput[];
-  runs: CompletedRun[];
+  items: Prescribed[];
+  runs: LinkedRun[];
   /** Desde quando as corridas chegam; nulo = não chegam (ou quem vê não pode). */
   receivingSince: string | null;
 }): ResultWeek[] {
-  const { today, plan, calendar, runs, receivingSince } = input;
+  const { today, items, runs, receivingSince } = input;
   const weeks: ResultWeek[] = [];
   for (let w = 0; w < RESULT_WEEKS; w++) {
     const monday = addDays(planMonday(today), -7 * w);
-    const sunday = addDays(monday, 6);
-    // Semana com treino no calendário segue o calendário: ele pode ter sido montado
-    // a partir da planilha, e somar os dois contaria cada treino duas vezes.
-    const useCalendar = calendar.some((c) => c.date >= monday && c.date <= sunday);
-    const week: ResultWeek = { monday, days: [], done: 0, total: 0, meters: 0, seconds: 0 };
-    for (let date = sunday; date >= monday; date = addDays(date, -1)) {
-      const source = useCalendar
-        ? calendar.filter((c) => c.date === date)
-        : plan
-          ? planWorkouts(plan, today, date)
-          : [];
+    const week: ResultWeek = {
+      monday,
+      days: [],
+      done: 0,
+      total: 0,
+      extras: 0,
+      meters: 0,
+      seconds: 0,
+    };
+    for (let date = addDays(monday, 6); date >= monday; date = addDays(date, -1)) {
       const dayRuns = runs.filter((r) => r.date === date);
-      if (source.length === 0 && dayRuns.length === 0) continue;
-
-      // Cada corrida vale por um treino; os marcados à mão não gastam corrida.
-      let left = dayRuns.length;
-      const planned = source.map(({ date: _, completed, ...p }) => ({
-        ...p,
-        done: completed || left-- > 0,
-      }));
-      const status: ResultStatus =
-        planned.length === 0
-          ? "extra"
-          : planned.every((p) => p.done)
-            ? "done"
-            : date > today
-              ? "upcoming"
-              : date === today
-                ? "today"
-                : receivingSince && date >= receivingSince
-                  ? "missed"
-                  : "unknown";
-      week.days.push({ date, status, planned, runs: dayRuns });
-      const done = planned.filter((p) => p.done).length;
-      week.done += done;
-      week.total += status === "unknown" ? done : planned.length;
+      const planned = items
+        .filter((i) => i.date === date)
+        .map((i): PlannedWorkout => {
+          const { status, run } = outcomeOf(i, runs, today, receivingSince);
+          return {
+            name: i.name,
+            minutes: i.minutes,
+            meters: i.meters,
+            from: i.from,
+            status,
+            ranOn: run && run.date !== date ? run.date : null,
+          };
+        });
+      if (planned.length === 0 && dayRuns.length === 0) continue;
+      week.days.push({
+        date,
+        status: dayStatus(date, today, planned, dayRuns),
+        planned,
+        runs: dayRuns,
+      });
+      week.done += planned.filter((p) => p.status === "done" || p.status === "partial").length;
+      week.total += planned.filter((p) => p.status !== "unknown").length;
+      week.extras += dayRuns.filter(isExtra).length;
       for (const r of dayRuns) {
         week.meters += r.distanceMeters ?? 0;
         week.seconds += r.durationSeconds;
@@ -149,8 +200,9 @@ export function resultTotals(weeks: ResultWeek[]) {
       totals.runs += day.runs.length;
       for (const r of day.runs) if (r.distanceMeters) totals.pacedSeconds += r.durationSeconds;
       for (const p of day.planned) {
-        if (p.done) totals.done++;
-        if (p.done || day.status === "missed") totals.due++;
+        const done = p.status === "done" || p.status === "partial";
+        if (done) totals.done++;
+        if (done || p.status === "missed") totals.due++;
       }
     }
   }

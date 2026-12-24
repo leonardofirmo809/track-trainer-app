@@ -1,6 +1,16 @@
 import type { getTrainingCalendar } from "@/lib/training-calendar.functions";
 import type { CalendarEntry, CalendarWorkout, Segment } from "@/lib/training-calendar";
+import type { OutcomeStatus } from "@/lib/training-match";
 import { garminInputFrom, toGarminWorkout } from "@/lib/garmin-workout";
+import {
+  CheckCircle2,
+  CircleDashed,
+  CircleDot,
+  CircleHelp,
+  Clock,
+  MessageCircleQuestion,
+  type LucideIcon,
+} from "lucide-react";
 
 export type CalendarData = Awaited<ReturnType<typeof getTrainingCalendar>>;
 export type GarminStatus = NonNullable<CalendarData["garmin"]>[string];
@@ -27,11 +37,50 @@ export const kmText = (meters: number) =>
 
 export const workoutName = (w: CalendarWorkout) => [w.code, w.type].filter(Boolean).join(" ");
 
-export const INTENSITY = {
-  low: { label: "Leve", border: "border-l-intensity-low-border" },
-  moderate: { label: "Moderado", border: "border-l-intensity-mod-border" },
-  high: { label: "Forte", border: "border-l-intensity-high-border" },
-} as const;
+export const INTENSITY = { low: "Leve", moderate: "Moderado", high: "Forte" } as const;
+
+/** A cor nunca vem sozinha: sempre com o ícone e o texto. */
+export const STATUS: Record<
+  OutcomeStatus,
+  { label: string; icon: LucideIcon; border: string; text: string }
+> = {
+  planned: {
+    label: "Planejado",
+    icon: Clock,
+    border: "border-l-blue-600 dark:border-l-blue-400",
+    text: "text-blue-700 dark:text-blue-400",
+  },
+  done: {
+    label: "Feito",
+    icon: CheckCircle2,
+    border: "border-l-green-600 dark:border-l-green-500 bg-success/10",
+    text: "text-green-700 dark:text-green-400",
+  },
+  partial: {
+    label: "Parcial",
+    icon: CircleDot,
+    border: "border-l-yellow-400 bg-yellow-400/10",
+    text: "text-yellow-800 dark:text-yellow-300",
+  },
+  missed: {
+    label: "Não feito",
+    icon: CircleDashed,
+    border: "border-l-red-600 dark:border-l-red-500",
+    text: "text-red-700 dark:text-red-400",
+  },
+  review: {
+    label: "Confirme a corrida",
+    icon: MessageCircleQuestion,
+    border: "border-l-slate-400",
+    text: "text-foreground",
+  },
+  unknown: {
+    label: "Sem informação",
+    icon: CircleHelp,
+    border: "border-l-slate-400",
+    text: "text-muted-foreground",
+  },
+};
 
 export const GARMIN_LABEL: Record<GarminStatus, string> = {
   none: "Não enviado ao Garmin",

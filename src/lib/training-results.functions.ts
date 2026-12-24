@@ -1,125 +1,16 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
-import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { assertCanManageStudentTraining } from "@/lib/company-permissions.server";
-import type { CompletedRun, RunExtras } from "@/lib/garmin-activities";
-import { isGarminEnabledFor } from "@/lib/garmin-feature";
+import type { RunExtras } from "@/lib/garmin-activities";
 import { timeInZones, type PaceZone, type RunDetails } from "@/lib/garmin-run-details";
-import { isGarminSyncAllowed } from "@/lib/garmin-session.server";
-import { createGarminStore } from "@/lib/garmin-store.server";
-import { addDays, planMonday, planMoves, todayInBrazil } from "@/lib/plan-moves";
-import { releasedPhase } from "@/lib/plan-phase-release";
-import { getActivePlanSource, planPayloadToWeeks } from "@/lib/plan-to-weeks";
-import type { DayCode } from "@/lib/planilha-5km-data";
-import { planToCalendar, plannedOf, type CalendarWorkout } from "@/lib/training-calendar";
+import { addDays, planMonday, todayInBrazil } from "@/lib/plan-moves";
 import { calendarDb as db, calendarPaces } from "@/lib/training-calendar.server";
-import { TRAINING_PLAN_DISTANCES, type TrainingPlanDistance } from "@/lib/training-plan-access";
-import { buildResults, resultsSince, type PlanInput } from "@/lib/training-results";
-import { getOverridesFromPayload } from "@/lib/workout-overrides";
+import { LINK_DAYS, percentDone, type Prescribed } from "@/lib/training-match";
+import { loadTraining, maySee, saveRunLink } from "@/lib/training-record.server";
+import { buildResults, resultsSince } from "@/lib/training-results";
 
 const fail = (message: string) => new Response(message, { status: 500 });
-
-type PlanRow = {
-  plan_type: string;
-  payload: unknown;
-  start_date: string | null;
-  end_date: string | null;
-  created_at: string;
-};
-
-function planInput(plan: PlanRow, ftp: number): PlanInput {
-  const start = plan.start_date ?? plan.created_at;
-  const weeks = planPayloadToWeeks(plan.payload, 4, plan.plan_type);
-  // Minutos e km iguais aos da planilha. No editor avançado, os que o treinador digitou.
-  const volumes = new Map<string, CalendarWorkout>();
-  const p = (plan.payload ?? {}) as { level?: number; weekDays?: DayCode[] };
-  if (
-    getActivePlanSource(plan.payload) !== "advanced" &&
-    (TRAINING_PLAN_DISTANCES as readonly string[]).includes(plan.plan_type) &&
-    (p.level === 1 || p.level === 2) &&
-    Array.isArray(p.weekDays)
-  )
-    for (const d of planToCalendar({
-      planType: plan.plan_type as TrainingPlanDistance,
-      level: p.level,
-      phase: releasedPhase(plan.payload, plan.plan_type),
-      weekDays: p.weekDays,
-      start: planMonday(start),
-      overrides: getOverridesFromPayload(plan.payload),
-    }).days)
-      volumes.set(`${d.date}:${d.workout.code}`, d.workout);
-  return {
-    weeks,
-    start,
-    end: plan.end_date,
-    moves: planMoves(plan.payload, plan.plan_type),
-    volume(from, session) {
-      const monday = planMonday(start);
-      const elapsed = (Date.parse(from) - Date.parse(monday)) / 86_400_000;
-      const workout = volumes.get(
-        `${addDays(monday, elapsed % (weeks.length * 7))}:${session.code}`,
-      );
-      if (workout) return plannedOf(workout, ftp);
-      const { duration, distance } = session as {
-        duration?: number | null;
-        distance?: number | null;
-      };
-      return { minutes: duration ? duration / 60 : null, meters: distance ?? null };
-    },
-  };
-}
-
-/** As mesmas condições das outras telas: quem vê, conexão, permissão e aceite. */
-async function maySee(
-  athleteId: string | null,
-  viewer: string,
-  purpose: "activities" | "activity_details",
-): Promise<boolean> {
-  if (!athleteId || !isGarminEnabledFor(athleteId, process.env.GARMIN_TEST_USER_IDS)) return false;
-  const { data, error } = await db.rpc("garmin_user_can_view", {
-    _viewer: viewer,
-    _athlete: athleteId,
-    _purpose: purpose,
-  });
-  if (error) throw fail("Erro ao verificar a permissão.");
-  return data === true && isGarminSyncAllowed(createGarminStore(db), athleteId, purpose);
-}
-
-/** Corridas do período; nulo se não chegam ou se quem vê não pode. */
-async function receivedRuns(athleteId: string | null, viewer: string, since: string) {
-  if (!athleteId || !(await maySee(athleteId, viewer, "activities"))) return null;
-  // O texto aceito para a assessoria só cita horário e tipo nos detalhes.
-  const full = athleteId === viewer || (await maySee(athleteId, viewer, "activity_details"));
-  const [connection, activities] = await Promise.all([
-    db.from("garmin_connections").select("connected_at").eq("user_id", athleteId).single(),
-    db
-      .from("garmin_activities")
-      .select(
-        "summary_id, activity_type, started_at, local_date, duration_seconds, distance_meters, avg_heart_rate, is_manual, device_name",
-      )
-      .eq("user_id", athleteId)
-      .gte("local_date", since)
-      .order("started_at"),
-  ]);
-  if (connection.error || activities.error) throw fail("Erro ao carregar as corridas.");
-  return {
-    since: new Date(connection.data.connected_at).toLocaleDateString("en-CA", {
-      timeZone: "America/Sao_Paulo",
-    }),
-    runs: activities.data.map(
-      (r): CompletedRun => ({
-        id: r.summary_id,
-        date: r.local_date,
-        durationSeconds: r.duration_seconds,
-        distanceMeters: r.distance_meters === null ? null : Number(r.distance_meters),
-        avgHeartRate: r.avg_heart_rate,
-        manual: r.is_manual,
-        ...(full ? { startedAt: r.started_at, type: r.activity_type, device: r.device_name } : {}),
-      }),
-    ),
-  };
-}
 
 /** Previsto e realizado das últimas semanas, para o atleta ou para quem cuida dele. */
 export const getTrainingResults = createServerFn({ method: "GET" })
@@ -128,57 +19,92 @@ export const getTrainingResults = createServerFn({ method: "GET" })
   .handler(async ({ data, context }) => {
     const student = await assertCanManageStudentTraining(data.studentId, context.userId, true);
     const today = todayInBrazil();
-    const since = resultsSince(today);
-    const [plans, calendar, { ftp }, received] = await Promise.all([
-      supabaseAdmin
-        .from("training_plans")
-        .select("plan_type, payload, start_date, end_date, created_at")
-        .eq("student_id", student.id)
-        .eq("status", "ativa")
-        .order("updated_at", { ascending: false })
-        .limit(1),
-      db
-        .from("calendar_workouts")
-        .select("workout_date, advanced_from, workout, completed_at")
-        .eq("student_id", student.id)
-        .gte("workout_date", since)
-        .lte("workout_date", addDays(planMonday(today), 6))
-        .order("workout_date")
-        .order("position"),
-      calendarPaces(student),
-      receivedRuns(student.user_id, context.userId, since),
-    ]);
-    if (plans.error || calendar.error) throw fail("Erro ao carregar os treinos.");
-    const plan = plans.data[0];
+    const { items, runs, receivingSince } = await loadTraining(student, context.userId, {
+      from: resultsSince(today),
+      to: addDays(planMonday(today), 6),
+    });
     return {
       self: student.user_id === context.userId,
       // Quem cuida do atleta não fica sabendo qual das condições falta.
-      receiving: received !== null,
-      weeks: buildResults({
-        today,
-        plan: plan ? planInput(plan, ftp) : null,
-        calendar: calendar.data.map((c) => {
-          const workout = c.workout as unknown as CalendarWorkout;
-          return {
-            date: c.workout_date,
-            name: workout.type,
-            from: c.advanced_from,
-            completed: c.completed_at !== null,
-            ...plannedOf(workout, ftp),
-          };
-        }),
-        runs: received?.runs ?? [],
-        receivingSince: received?.since ?? null,
-      }),
+      receiving: receivingSince !== null,
+      weeks: buildResults({ today, items, runs, receivingSince }),
     };
+  });
+
+/** Uma corrida, o treino dela e os treinos próximos que podem ser o dela. */
+async function linkContext(studentId: string, runId: string, viewer: string) {
+  const student = await assertCanManageStudentTraining(studentId, viewer, true);
+  const athleteId = student.user_id;
+  if (!athleteId || !(await maySee(athleteId, viewer, "activities")))
+    throw new Response("Você não pode ver esta corrida.", { status: 403 });
+  const { data, error } = await db
+    .from("garmin_activities")
+    .select("local_date")
+    .eq("user_id", athleteId)
+    .eq("summary_id", runId)
+    .maybeSingle();
+  if (error) throw fail("Erro ao carregar a corrida.");
+  if (!data) throw new Response("Corrida não encontrada.", { status: 404 });
+  const from = addDays(data.local_date, -LINK_DAYS);
+  const to = addDays(data.local_date, LINK_DAYS);
+  const { items, runs } = await loadTraining(student, viewer, { from, to });
+  const run = runs.find((r) => r.id === runId);
+  if (!run) throw new Response("Corrida não encontrada.", { status: 404 });
+  const taken = new Set(runs.filter((r) => r.id !== runId).map((r) => r.ref));
+  return {
+    athleteId,
+    run,
+    linked: items.find((i) => i.ref === run.ref) ?? null,
+    options: items.filter(
+      (i) => i.date >= from && i.date <= to && i.source !== "past" && !taken.has(i.ref),
+    ),
+  };
+}
+
+const runTarget = z.object({ studentId: z.string().uuid(), runId: z.string().min(1).max(200) });
+
+export const getRunLink = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => runTarget.parse(input))
+  .handler(async ({ data, context }) => {
+    const { run, linked, options } = await linkContext(data.studentId, data.runId, context.userId);
+    const view = ({ ref, date, name, minutes, meters }: Prescribed) => ({
+      ref,
+      date,
+      name,
+      minutes,
+      meters,
+    });
+    return {
+      ref: run.ref,
+      linked: linked && { ...view(linked), percent: percentDone(linked, run) },
+      options: options.map(view),
+    };
+  });
+
+/** Escolha da pessoa: um treino, ou nenhum (`ref` nulo). */
+export const setRunLink = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    runTarget.extend({ ref: z.string().max(100).nullable() }).parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { athleteId, options } = await linkContext(data.studentId, data.runId, context.userId);
+    const item = data.ref === null ? null : options.find((i) => i.ref === data.ref);
+    const saved =
+      item !== undefined &&
+      (await saveRunLink({ athleteId, runId: data.runId, item, by: context.userId }));
+    if (!saved)
+      throw new Response("Este treino não está mais disponível para esta corrida.", {
+        status: 409,
+      });
+    return { ok: true as const };
   });
 
 /** Detalhes de uma corrida. Sem o aceite do atleta, nada além do que a lista já mostra. */
 export const getRunDetails = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) =>
-    z.object({ studentId: z.string().uuid(), runId: z.string().min(1).max(200) }).parse(input),
-  )
+  .inputValidator((input: unknown) => runTarget.parse(input))
   .handler(async ({ data, context }) => {
     const student = await assertCanManageStudentTraining(data.studentId, context.userId, true);
     const self = student.user_id === context.userId;

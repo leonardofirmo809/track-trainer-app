@@ -19,6 +19,7 @@ import { PHASE_LABELS_42KM, WORKOUTS_42KM, WORKOUT_TYPES_42KM } from "./planilha
 import { computeWorkoutStat, paceSecForZone } from "./planilha-10km-stats.ts";
 import { applyOverrides, getManualDayMap, type WorkoutOverrides } from "./workout-overrides.ts";
 import type { TrainingPlanDistance } from "./training-plan-access.ts";
+import type { Prescribed } from "./training-match.ts";
 
 const zone = z.enum(["Z1", "Z2", "Z3", "Z4", "Z5"]);
 const single = z.object({
@@ -64,7 +65,11 @@ export const calendarWorkoutSchema = z
   .refine((w) => w.sections.some((s) => s.items.length > 0), "O treino precisa de uma etapa.");
 export type CalendarWorkout = z.infer<typeof calendarWorkoutSchema>;
 
-export type CalendarEntry = {
+export type CalendarEntry = Pick<
+  Prescribed,
+  "ref" | "minutes" | "meters" | "measure" | "source"
+> & {
+  /** Da linha do calendário; nos treinos da planilha, só para leitura, é a própria `ref`. */
   id: string;
   date: string;
   position: number;
@@ -76,15 +81,6 @@ export type CalendarEntry = {
   /** Versão lida: a gravação é recusada se outra pessoa mudou o treino antes. */
   seen: string;
 };
-export type CalendarRun = {
-  /** Modelo do relógio, para o crédito da Garmin. */
-  device?: string | null;
-  id: string;
-  date: string;
-  durationSeconds: number;
-  distanceMeters: number | null;
-};
-
 // ── Datas ─────────────────────────────────────────────────────────────────────
 
 export const mondayOf = planMonday;
@@ -165,90 +161,18 @@ export function segmentsOf(workout: CalendarWorkout, ftp: number): Segment[] {
     );
 }
 
-/** Mesma divisão 80/20 da planilha: Z1 e Z2 leve; o resto, forte. */
-export function intensityOf(workout: CalendarWorkout, ftp: number): "low" | "moderate" | "high" {
+/** Mesma divisão 80/20 da planilha: Z1 e Z2 leve; o resto, forte. Nulo sem etapas. */
+export function intensityOf(
+  workout: CalendarWorkout,
+  ftp: number,
+): "low" | "moderate" | "high" | null {
   const segments = segmentsOf(workout, ftp);
+  if (segments.length === 0) return null;
   const total = segments.reduce((a, s) => a + s.seconds, 0);
   const sum = (zones: ZoneId[]) =>
     segments.filter((s) => zones.includes(s.zone)).reduce((a, s) => a + s.seconds, 0) / total;
   if (sum(["Z4", "Z5"]) >= 0.1) return "high";
   return sum(["Z3", "Z4", "Z5"]) > 0 ? "moderate" : "low";
-}
-
-/** Feitos: marcados à mão ou com corrida no mesmo dia, na ordem do dia. */
-export function doneIds(entries: CalendarEntry[], runs: CalendarRun[]): Set<string> {
-  const left = new Map<string, number>();
-  for (const r of runs) left.set(r.date, (left.get(r.date) ?? 0) + 1);
-  const done = new Set<string>();
-  for (const e of sortEntries(entries)) {
-    const n = left.get(e.date) ?? 0;
-    if (n > 0) left.set(e.date, n - 1);
-    if (n > 0 || e.completed) done.add(e.id);
-  }
-  return done;
-}
-
-export type WeekTotals = {
-  planned: number;
-  done: number;
-  plannedMeters: number;
-  doneMeters: number;
-  plannedMinutes: number;
-  doneMinutes: number;
-  /** % dos treinos até hoje que foram feitos; nulo antes do primeiro. */
-  adherence: number | null;
-  /** Algum total ficou de fora por falta de avaliação. */
-  incomplete: boolean;
-};
-
-/**
- * O treino de hoje só entra na adesão depois de feito. Treino marcado à mão, sem
- * corrida recebida, conta pelo previsto.
- */
-export function weekTotals(
-  monday: string,
-  entries: CalendarEntry[],
-  runs: CalendarRun[],
-  today: string,
-  ftp: number,
-): WeekTotals {
-  const last = addDays(monday, 6);
-  const inWeek = (d: { date: string }) => d.date >= monday && d.date <= last;
-  const week = sortEntries(entries.filter(inWeek));
-  const weekRuns = runs.filter(inWeek);
-  const done = doneIds(week, weekRuns);
-  const totals: WeekTotals = {
-    planned: week.length,
-    done: done.size,
-    plannedMeters: 0,
-    doneMeters: weekRuns.reduce((a, r) => a + (r.distanceMeters ?? 0), 0),
-    plannedMinutes: 0,
-    doneMinutes: weekRuns.reduce((a, r) => a + r.durationSeconds / 60, 0),
-    adherence: null,
-    incomplete: false,
-  };
-  const used = new Map<string, number>();
-  let due = 0;
-  let dueDone = 0;
-  for (const e of week) {
-    const { minutes, meters } = plannedOf(e.workout, ftp);
-    if (minutes === null || meters === null) totals.incomplete = true;
-    totals.plannedMinutes += minutes ?? 0;
-    totals.plannedMeters += meters ?? 0;
-    const nth = used.get(e.date) ?? 0;
-    used.set(e.date, nth + 1);
-    const fromRun = nth < weekRuns.filter((r) => r.date === e.date).length;
-    if (done.has(e.id) && !fromRun) {
-      totals.doneMinutes += minutes ?? 0;
-      totals.doneMeters += meters ?? 0;
-    }
-    if (e.date < today || done.has(e.id)) {
-      due++;
-      if (done.has(e.id)) dueDone++;
-    }
-  }
-  if (due > 0) totals.adherence = Math.round((dueDone / due) * 100);
-  return totals;
 }
 
 // ── Planilha → dias ───────────────────────────────────────────────────────────

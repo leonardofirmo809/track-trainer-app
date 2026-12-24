@@ -37,6 +37,7 @@ test("runs are found under any envelope, without location", () => {
         type: "RUNNING",
         startedAt: "2017-12-02T17:02:06.000Z",
         localDate: "2017-12-02",
+        utcOffset: -25200,
         durationSeconds: 1789,
         distanceMeters: 1976.83,
         avgHeartRate: 144,

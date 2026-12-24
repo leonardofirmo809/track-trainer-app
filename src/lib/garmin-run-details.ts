@@ -17,6 +17,10 @@ export type RunDetails = {
   step: number;
   curves: Partial<Record<Curve, (number | null)[]>>;
   laps: RunLap[];
+  /** Parciais por quilômetro; a última pode ser menor. Ausente nas gravadas antes. */
+  splits?: RunLap[];
+  /** Tempo em movimento, quando o relógio informa. */
+  movingSeconds?: number | null;
 };
 export type ReceivedRunDetails = { garminUserId: string; startedAt: string; details: RunDetails };
 
@@ -54,6 +58,48 @@ const readCurve = (sample: Raw, curve: Curve) => {
     ? null
     : v;
 };
+
+/** Distância e cronômetro vêm acumulados; o instante de cada km é interpolado. */
+function kmSplits(samples: { raw: Raw; t: number }[]): RunLap[] {
+  const splits: RunLap[] = [];
+  let from = { meters: 0, seconds: 0 };
+  let last = from;
+  let heart: number[] = [];
+  let cadence: number[] = [];
+  const close = (at: typeof from) => {
+    const average = (list: number[]) => {
+      const v = mean(list);
+      return v === null ? null : Math.round(v);
+    };
+    splits.push({
+      seconds: Math.round(at.seconds - from.seconds),
+      meters: round(at.meters - from.meters, 1),
+      avgHeartRate: average(heart),
+      avgCadence: average(cadence),
+    });
+    from = at;
+    heart = [];
+    cadence = [];
+  };
+  for (const { raw, t } of samples) {
+    const meters = num(raw.totalDistanceInMeters);
+    if (meters === null || meters < last.meters) continue;
+    const now = { meters, seconds: num(raw.timerDurationInSeconds) ?? t };
+    while (now.meters >= from.meters + 1000 && splits.length < MAX_LAPS) {
+      const target = from.meters + 1000;
+      const part = (target - last.meters) / (now.meters - last.meters);
+      close({ meters: target, seconds: last.seconds + part * (now.seconds - last.seconds) });
+    }
+    const hr = readCurve(raw, "heartRate");
+    const steps = readCurve(raw, "cadence");
+    if (hr !== null) heart.push(hr);
+    if (steps !== null) cadence.push(steps);
+    last = now;
+  }
+  // Sobra muito curta não é uma parcial.
+  if (last.meters - from.meters >= 50 && splits.length < MAX_LAPS) close(last);
+  return splits;
+}
 
 function summarize(start: number, rawSamples: unknown[], rawLaps: unknown): RunDetails | null {
   const samples = rawSamples
@@ -134,7 +180,14 @@ function summarize(start: number, rawSamples: unknown[], rawLaps: unknown): RunD
       avgCadence: average("cadence"),
     };
   });
-  return { step, curves, laps };
+  const moving = samples.map((s) => num(s.raw.movingDurationInSeconds) ?? 0);
+  return {
+    step,
+    curves,
+    laps,
+    splits: kmSplits(samples),
+    movingSeconds: Math.round(moving.reduce((a, b) => Math.max(a, b), 0)) || null,
+  };
 }
 
 /** `found` conta detalhes de qualquer esporte; `details` traz só os das corridas. */

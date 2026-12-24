@@ -41,6 +41,15 @@ test("laps and curves come from the samples, and location never leaves", () => {
     { seconds: 600, meters: 1800, avgHeartRate: 140, avgCadence: 170 },
     { seconds: 300, meters: 1200, avgHeartRate: 170, avgCadence: 170 },
   ]);
+  assert.deepEqual(
+    d.splits?.map((x) => [x.seconds, x.meters, x.avgHeartRate]),
+    [
+      [333, 1000, 140],
+      [317, 1000, 145],
+      [250, 1000, 170],
+    ],
+  );
+  assert.equal(d.movingSeconds, null, "o relógio não informou: não inventa");
   assert.equal(d.step, 5);
   assert.equal(d.curves.speed?.length, 181);
   assert.equal(d.curves.speed?.[0], 3);

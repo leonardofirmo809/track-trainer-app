@@ -12,6 +12,8 @@ export type GarminRun = {
   type: string;
   startedAt: string;
   localDate: string;
+  /** Fuso do relógio, em segundos; nulo quando não veio. */
+  utcOffset: number | null;
   durationSeconds: number;
   distanceMeters: number | null;
   avgHeartRate: number | null;
@@ -80,14 +82,17 @@ export function collectGarminRuns(
     const offset =
       isNumber(v.startTimeOffsetInSeconds) && Math.abs(v.startTimeOffsetInSeconds) <= 86_400
         ? v.startTimeOffsetInSeconds
-        : 0;
+        : null;
     if (/RUN/i.test(v.activityType))
       out.runs.push({
         garminUserId: v.userId,
         summaryId: v.summaryId,
         type: v.activityType.slice(0, 60),
         startedAt: new Date(v.startTimeInSeconds * 1000).toISOString(),
-        localDate: new Date((v.startTimeInSeconds + offset) * 1000).toISOString().slice(0, 10),
+        localDate: new Date((v.startTimeInSeconds + (offset ?? 0)) * 1000)
+          .toISOString()
+          .slice(0, 10),
+        utcOffset: offset,
         durationSeconds: Math.round(v.durationInSeconds),
         distanceMeters:
           isNumber(v.distanceInMeters) && v.distanceInMeters >= 0 ? v.distanceInMeters : null,
@@ -117,6 +122,7 @@ export type CompletedRun = {
   device?: string | null;
   /** Na tela Resultados, quando quem vê pode saber. */
   startedAt?: string;
+  utcOffset?: number | null;
   type?: string;
 };
 export type PlannedRun = {
@@ -208,12 +214,15 @@ const TYPE_LABEL: Record<string, string> = {
   ULTRA_RUN: "Ultra",
 };
 export const runTypeLabel = (type: string) => TYPE_LABEL[type.toUpperCase()] ?? "Corrida";
-export const runTimeLabel = (startedAt: string) =>
-  new Date(startedAt).toLocaleTimeString("pt-BR", {
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "America/Sao_Paulo",
-  });
+/** Hora no fuso do relógio; nas corridas antigas, sem o fuso, a de Brasília. */
+export const runTimeLabel = (startedAt: string, utcOffset?: number | null) =>
+  utcOffset === null || utcOffset === undefined
+    ? new Date(startedAt).toLocaleTimeString("pt-BR", {
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "America/Sao_Paulo",
+      })
+    : new Date(Date.parse(startedAt) + utcOffset * 1000).toISOString().slice(11, 16);
 
 export function runText(
   run: Pick<CompletedRun, "durationSeconds" | "distanceMeters" | "avgHeartRate" | "manual">,

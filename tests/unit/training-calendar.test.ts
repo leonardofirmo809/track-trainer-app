@@ -17,7 +17,6 @@ registerHooks({
 const {
   athleteMayMove,
   calendarWorkoutSchema,
-  doneIds,
   intensityOf,
   phasesOf,
   plannedOf,
@@ -25,7 +24,6 @@ const {
   segmentsOf,
   shiftView,
   visibleWeeks,
-  weekTotals,
 } = await import("../../src/lib/training-calendar.ts");
 
 const run30 = calendarWorkoutSchema.parse({
@@ -33,21 +31,6 @@ const run30 = calendarWorkoutSchema.parse({
   type: "Base aeróbia",
   zones: ["Z2"],
   sections: [{ name: "main", items: [{ kind: "single", value: 30, unit: "min", zone: "Z2" }] }],
-});
-const entry = (id: string, date: string, position = 1, completed = false) => ({
-  id,
-  date,
-  position,
-  advancedFrom: null,
-  completed,
-  workout: run30,
-  seen: "x",
-});
-const run = (id: string, date: string) => ({
-  id,
-  date,
-  durationSeconds: 1500,
-  distanceMeters: 5000,
 });
 
 test("weeks start on Monday and cover the whole month", () => {
@@ -132,32 +115,6 @@ test("steps, totals and intensity", () => {
   assert.ok(
     !calendarWorkoutSchema.safeParse({ ...run30, sections: [{ name: "main", items: [] }] }).success,
   );
-});
-
-test("one run completes one workout of its day; a manual mark counts too", () => {
-  const two = [
-    entry("a", "2027-01-05", 1),
-    entry("b", "2027-01-05", 2),
-    entry("c", "2027-01-06", 1, true),
-  ];
-  assert.deepEqual([...doneIds(two, [run("r", "2027-01-05")])], ["a", "c"]);
-});
-
-test("weekly totals and adherence", () => {
-  const list = [
-    entry("a", "2027-01-04"),
-    entry("b", "2027-01-05", 1, true),
-    entry("c", "2027-01-06"),
-    entry("d", "2027-01-07"), // hoje, ainda não feito
-    entry("e", "2027-01-09"),
-    entry("fora", "2027-01-11"),
-  ];
-  const t = weekTotals("2027-01-04", list, [run("r", "2027-01-04")], "2027-01-07", 300);
-  assert.deepEqual([t.planned, t.done, t.adherence, t.incomplete], [5, 2, 67, false]);
-  assert.equal(Math.round(t.plannedMinutes), 150);
-  assert.equal(Math.round(t.doneMinutes), 25 + 30); // corrida medida + previsto do marcado à mão
-  assert.equal(weekTotals("2027-01-04", list, [], "2027-01-04", 300).adherence, 100); // só o marcado
-  assert.equal(weekTotals("2027-02-01", list, [], "2027-01-07", 300).adherence, null);
 });
 
 test("an athlete with a coach may only bring forward workouts of the next 7 days", () => {

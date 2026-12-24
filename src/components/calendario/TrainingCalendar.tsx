@@ -14,10 +14,11 @@ import {
   type CollisionDetection,
   type DragOverEvent,
 } from "@dnd-kit/core";
-import { BookOpen, CalendarPlus, ChevronLeft, ChevronRight, Footprints, Plus } from "lucide-react";
+import { BookOpen, CalendarPlus, ChevronLeft, ChevronRight, Moon, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { WorkoutEditorDialog } from "@/components/planilha/PlanilhaCustomizerSheet";
 import { GarminCredit } from "@/components/garmin-credit";
+import { RunDetailsDialog } from "@/components/resultados/RunDetailsDialog";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -42,14 +43,12 @@ import {
   WORKOUT_TYPE_NAMES,
   athleteMayMove,
   calendarWorkoutSchema,
-  doneIds,
-  plannedOf,
+  mondayOf,
   segmentsOf,
   shiftView,
   sortEntries,
   visibleWeeks,
   weekDates,
-  weekTotals,
   type CalendarEntry,
 } from "@/lib/training-calendar";
 import {
@@ -64,10 +63,11 @@ import {
   saveToCalendarLibrary,
   sendCalendarWorkout,
 } from "@/lib/training-calendar.functions";
+import { outcomeOf, weekTotals, type LinkedRun } from "@/lib/training-match";
 import { cn } from "@/lib/utils";
 import { ApplyPlanDialog } from "./ApplyPlanDialog";
 import { WeekSummary } from "./WeekSummary";
-import { WorkoutCard, WorkoutCardBody } from "./WorkoutCard";
+import { RunCard, WorkoutCard, WorkoutCardBody } from "./WorkoutCard";
 import {
   GARMIN_LABEL,
   StepsChart,
@@ -88,6 +88,7 @@ type Open =
       kind: "view" | "edit" | "move" | "copy" | "library" | "delete" | "resend";
       entry: CalendarEntry;
     }
+  | { kind: "run"; run: LinkedRun }
   | { kind: "new" | "fromLibrary"; date: string }
   | { kind: "apply" };
 
@@ -123,16 +124,18 @@ export function TrainingCalendar({
   const from = weeks[0];
   const to = addDays(weeks[weeks.length - 1], 6);
   const key = ["calendar", studentId, from, to];
+  const [open, setOpen] = useState<Open | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState<CalendarEntry | null>(null);
   const query = useQuery({
     queryKey: key,
     queryFn: () => getTrainingCalendar({ data: { studentId, from, to } }),
     // Ao mudar de mês o anterior fica até o novo chegar; nunca o de outro atleta.
+    // Uma corrida nova aparece sem recarregar a página; nunca no meio de uma mudança.
+    refetchInterval: () => (dragging || busy ? false : 120_000),
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === studentId ? prev : undefined),
   });
   const data = query.data;
-  const [open, setOpen] = useState<Open | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [dragging, setDragging] = useState<CalendarEntry | null>(null);
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 300, tolerance: 8 } }),
@@ -149,7 +152,17 @@ export function TrainingCalendar({
   const entries = data?.entries ?? [];
   const runs = data?.runs ?? [];
   const ftp = data?.ftp ?? 0;
-  const done = doneIds(entries, runs);
+  const since = data?.receivingSince ?? null;
+  const outcome = (e: CalendarEntry) => outcomeOf(e, runs, today, since);
+  const visible = (d: { date: string }) => d.date >= from && d.date <= to;
+  const planWeeks = new Set(
+    entries.filter((e) => e.source === "plan" && visible(e)).map((e) => mondayOf(e.date)),
+  );
+  /** Dia livre numa semana com treinos previstos. */
+  const isRest = (day: string) => {
+    const week = entries.filter((e) => e.source !== "past" && mondayOf(e.date) === mondayOf(day));
+    return week.length > 1 && !week.some((e) => e.date === day);
+  };
 
   async function run(action: () => Promise<void>, close = true) {
     setBusy(true);
@@ -171,7 +184,9 @@ export function TrainingCalendar({
       cached.flatMap(([, d]) => d?.entries ?? []).map((e) => [e.id, e] as const),
     );
     const sameDay = (d: string) =>
-      sortEntries([...known.values()].filter((e) => e.date === d)).map((e) => e.id);
+      sortEntries([...known.values()].filter((e) => e.date === d && e.source === "calendar")).map(
+        (e) => e.id,
+      );
     const oldOrder = sameDay(entry.date);
     const order = sameDay(day).filter((id) => id !== entry.id);
     const at = before ? order.indexOf(before) : -1;
@@ -230,16 +245,31 @@ export function TrainingCalendar({
   }
 
   const mayMove = (e: CalendarEntry) =>
-    full || (data?.self === true && athleteMayMove(e.date, today, today));
+    e.source === "calendar" &&
+    (full || (data?.self === true && athleteMayMove(e.date, today, today)));
 
   function menuFor(entry: CalendarEntry): ReactNode {
     const garmin = data?.garmin?.[entry.id];
     const manual = entry.completed;
+    const { run: linked, status } = outcome(entry);
+    const done = status === "done" || status === "partial";
+    const view = (
+      <>
+        {linked && (
+          <DropdownMenuItem onClick={() => setOpen({ kind: "run", run: linked })}>
+            Ver a corrida
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem onClick={() => setOpen({ kind: "view", entry })}>
+          Ver o treino previsto
+        </DropdownMenuItem>
+      </>
+    );
+    // Os da planilha são só para leitura aqui.
+    if (entry.source !== "calendar") return view;
     return (
       <>
-        <DropdownMenuItem onClick={() => setOpen({ kind: "view", entry })}>
-          Visualizar
-        </DropdownMenuItem>
+        {view}
         {full && (
           <DropdownMenuItem onClick={() => setOpen({ kind: "edit", entry })}>
             Editar
@@ -280,7 +310,7 @@ export function TrainingCalendar({
             </DropdownMenuItem>
           </>
         )}
-        {(manual || (entry.date <= today && !done.has(entry.id))) && (
+        {(manual || (entry.date <= today && !done)) && (
           <DropdownMenuItem
             onClick={() =>
               void run(async () => {
@@ -406,8 +436,18 @@ export function TrainingCalendar({
           </div>
         </div>
 
-        {runs.length > 0 && (
-          <GarminCredit label="Corridas feitas: dados de" devices={runs.map((r) => r.device)} />
+        {runs.some(visible) && (
+          <GarminCredit
+            label="Corridas feitas: dados de"
+            devices={runs.filter(visible).map((r) => r.device)}
+          />
+        )}
+        {planWeeks.size > 0 && (
+          <p className="text-xs text-muted-foreground">
+            {full
+              ? "Semanas sem treinos no calendário mostram a planilha, só para leitura. Para mudar os treinos por aqui, use “Aplicar planilha”: a semana que recebe um treino passa a seguir só o calendário."
+              : "Os treinos mostrados são os da sua planilha."}
+          </p>
         )}
 
         {query.isError ? (
@@ -438,7 +478,21 @@ export function TrainingCalendar({
                     today={today}
                     outside={view === "mes" && day.slice(0, 7) !== date.slice(0, 7)}
                     empty={!entries.some((e) => e.date === day)}
-                    extraRuns={runs.filter((r) => r.date === day)}
+                    rest={isRest(day) && !runs.some((r) => r.date === day)}
+                    runs={runs
+                      .filter(
+                        (r) =>
+                          r.date === day &&
+                          !entries.some((e) => e.ref === r.ref && e.date === r.date),
+                      )
+                      .map((r) => (
+                        <RunCard
+                          key={r.id}
+                          run={r}
+                          workout={entries.find((e) => e.ref === r.ref) ?? null}
+                          onOpen={() => setOpen({ kind: "run", run: r })}
+                        />
+                      ))}
                     add={
                       full && (
                         <DropdownMenu>
@@ -473,20 +527,25 @@ export function TrainingCalendar({
                           key={entry.id}
                           entry={entry}
                           ftp={ftp}
-                          done={done.has(entry.id)}
-                          missed={entry.date < today && !done.has(entry.id)}
+                          outcome={outcome(entry)}
                           garmin={data.garmin?.[entry.id] ?? null}
-                          draggable={full}
+                          detailed={view === "semana"}
+                          draggable={full && entry.source === "calendar"}
                           menu={menuFor(entry)}
-                          onOpen={() => setOpen({ kind: "view", entry })}
+                          onOpen={() => {
+                            const { run: linked } = outcome(entry);
+                            setOpen(
+                              linked ? { kind: "run", run: linked } : { kind: "view", entry },
+                            );
+                          }}
                         />
                       ))}
                   </Day>
                 ))}
-                <WeekSummary totals={weekTotals(monday, entries, runs, today, ftp)} />
+                <WeekSummary totals={weekTotals(monday, entries, runs, today, since)} />
               </div>
             ))}
-            {entries.length === 0 && (
+            {!entries.some(visible) && (
               <p className="text-sm text-muted-foreground">
                 {full
                   ? "Nenhum treino neste período. Use “Aplicar planilha” ou o + de um dia."
@@ -500,7 +559,13 @@ export function TrainingCalendar({
       <DragOverlay dropAnimation={null}>
         {dragging && (
           <div className="w-44 rotate-1 cursor-grabbing">
-            <WorkoutCardBody entry={dragging} ftp={ftp} done={false} missed={false} garmin={null} />
+            <WorkoutCardBody
+              entry={dragging}
+              ftp={ftp}
+              outcome={outcome(dragging)}
+              garmin={null}
+              detailed={false}
+            />
           </div>
         )}
       </DragOverlay>
@@ -535,6 +600,16 @@ export function TrainingCalendar({
           }}
         />
       )}
+      {open?.kind === "run" && (
+        <RunDetailsDialog
+          studentId={studentId}
+          run={open.run}
+          onClose={() => {
+            setOpen(null);
+            void refresh();
+          }}
+        />
+      )}
       {open?.kind === "view" && data && (
         <Dialog open onOpenChange={(o) => !o && setOpen(null)}>
           <DialogContent className="max-h-[90dvh] overflow-y-auto">
@@ -543,10 +618,8 @@ export function TrainingCalendar({
               <DialogDescription>
                 {[
                   dayText(open.entry.date, { weekday: "long", day: "2-digit", month: "long" }),
-                  ...(({ minutes, meters }) => [
-                    minutes !== null && minutesText(minutes),
-                    meters !== null && kmText(meters),
-                  ])(plannedOf(open.entry.workout, ftp)),
+                  open.entry.minutes !== null && minutesText(open.entry.minutes),
+                  open.entry.meters !== null && kmText(open.entry.meters),
                 ]
                   .filter(Boolean)
                   .join(" · ")}
@@ -563,12 +636,12 @@ export function TrainingCalendar({
                 {open.entry.workout.note}
               </p>
             )}
-            {data.garmin && (
+            {data.garmin && open.entry.source === "calendar" && (
               <p className="text-xs text-muted-foreground">
                 Garmin: {GARMIN_LABEL[data.garmin[open.entry.id] ?? "none"]}
               </p>
             )}
-            {full && (
+            {full && open.entry.source === "calendar" && (
               <DialogFooter>
                 <Button onClick={() => setOpen({ kind: "edit", entry: open.entry })}>
                   Editar treino
@@ -700,7 +773,8 @@ function Day({
   today,
   outside,
   empty,
-  extraRuns,
+  rest,
+  runs,
   add,
   children,
 }: {
@@ -708,7 +782,8 @@ function Day({
   today: string;
   outside: boolean;
   empty: boolean;
-  extraRuns: CalendarData["runs"];
+  rest: boolean;
+  runs: ReactNode;
   add: ReactNode;
   children: ReactNode;
 }) {
@@ -741,16 +816,12 @@ function Day({
       </header>
       <div className="space-y-1.5">
         {children}
-        {extraRuns.map((r) => (
-          <p
-            key={r.id}
-            className="flex items-center gap-1 rounded bg-success/10 px-1.5 py-1 text-[11px]"
-          >
-            <Footprints className="size-3 shrink-0" />
-            Correu {r.distanceMeters ? `${kmText(r.distanceMeters)} · ` : ""}
-            {minutesText(r.durationSeconds / 60)}
+        {runs}
+        {rest && (
+          <p className="flex items-center gap-1 px-1 text-[11px] text-purple-700 dark:text-purple-300">
+            <Moon className="size-3 shrink-0" aria-hidden /> Descanso
           </p>
-        ))}
+        )}
       </div>
     </section>
   );

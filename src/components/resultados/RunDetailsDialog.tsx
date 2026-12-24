@@ -25,6 +25,7 @@ import {
   runTypeLabel,
   type CompletedRun,
 } from "@/lib/garmin-activities";
+import { RunLinkSection } from "@/components/resultados/RunLinkSection";
 import { CURVES, paceSeconds, type Curve, type RunDetails } from "@/lib/garmin-run-details";
 import { GarminCredit } from "@/components/garmin-credit";
 import { getRunDetails } from "@/lib/training-results.functions";
@@ -56,11 +57,12 @@ export function RunDetailsDialog({
         <DialogHeader>
           <DialogTitle>
             {run.type ? runTypeLabel(run.type) : "Corrida"} · {runDateLabel(run.date)}
-            {run.startedAt && `, ${runTimeLabel(run.startedAt)}`}
+            {run.startedAt && `, ${runTimeLabel(run.startedAt, run.utcOffset)}`}
           </DialogTitle>
           <GarminCredit devices={[run.device]} />
           <DialogDescription>{runText(run)}</DialogDescription>
         </DialogHeader>
+        <RunLinkSection studentId={studentId} run={run} />
         {isPending ? (
           <p className="text-sm text-muted-foreground">Carregando…</p>
         ) : isError ? (
@@ -83,11 +85,16 @@ export function RunDetailsDialog({
           </p>
         ) : (
           <div className="min-w-0 space-y-6">
-            <Extras extras={data.extras} />
+            <Extras extras={data.extras} moving={data.details?.movingSeconds ?? null} />
             {data.zones.length > 0 && <Zones zones={data.zones} />}
             {data.details ? (
               <>
-                {data.details.laps.length > 0 && <Laps laps={data.details.laps} />}
+                {!!data.details.splits?.length && (
+                  <Laps title="Parciais por quilômetro" first="Km" laps={data.details.splits} />
+                )}
+                {data.details.laps.length > 0 && (
+                  <Laps title="Voltas" first="Volta" laps={data.details.laps} />
+                )}
                 <Curves details={data.details} />
               </>
             ) : (
@@ -117,8 +124,9 @@ function Section({ title, note, children }: { title: string; note?: string; chil
 
 type Loaded = Extract<Awaited<ReturnType<typeof getRunDetails>>, { state: "ready" }>;
 
-function Extras({ extras: e }: { extras: Loaded["extras"] }) {
+function Extras({ extras: e, moving }: { extras: Loaded["extras"]; moving: number | null }) {
   const items: [string, string | null][] = [
+    ["Tempo em movimento", moving && clock(moving)],
     ["Batimento máximo", e.maxHeartRate && `${e.maxHeartRate} bpm`],
     ["Ritmo mais rápido", e.maxSpeed && paceText(1000 / e.maxSpeed, 1000)],
     ["Cadência média", e.avgCadence && `${whole(e.avgCadence)} passos/min`],
@@ -168,14 +176,14 @@ function Zones({ zones }: { zones: Loaded["zones"] }) {
   );
 }
 
-function Laps({ laps }: { laps: RunDetails["laps"] }) {
+function Laps({ title, first, laps }: { title: string; first: string; laps: RunDetails["laps"] }) {
   return (
-    <Section title="Voltas">
+    <Section title={title}>
       <div className="overflow-x-auto">
         <table className="w-full text-right text-sm tabular-nums">
           <thead className="text-xs text-muted-foreground">
             <tr className="border-b">
-              {["Volta", "Tempo", "Distância", "Ritmo", "Batimento", "Cadência"].map((h) => (
+              {[first, "Tempo", "Distância", "Ritmo", "Batimento", "Cadência"].map((h) => (
                 <th key={h} scope="col" className="px-1 py-1.5 sm:px-2 font-medium first:text-left">
                   {h}
                 </th>

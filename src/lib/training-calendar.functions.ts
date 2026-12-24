@@ -3,9 +3,6 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { isCompanyAccessActive } from "@/lib/company-access";
 import { assertCanCreateTrainingPlan } from "@/lib/company-permissions.server";
-import { isGarminEnabledFor } from "@/lib/garmin-feature";
-import { isGarminSyncAllowed } from "@/lib/garmin-session.server";
-import { createGarminStore } from "@/lib/garmin-store.server";
 import { todayInBrazil } from "@/lib/plan-moves";
 import { planCount, releasedPhase } from "@/lib/plan-phase-release";
 import { getActivePlanSource } from "@/lib/plan-to-weeks";
@@ -14,21 +11,18 @@ import {
   calendarWorkoutSchema,
   planToCalendar,
   type CalendarEntry,
-  type CalendarRun,
   type CalendarWorkout,
 } from "@/lib/training-calendar";
 import {
   calendarAccess,
   calendarDb as db,
-  calendarPaces,
   canSyncGarmin,
   garminStatuses,
-  maySeeDevice,
   removeFromGarmin,
   sendToGarmin,
   syncMovedWorkout,
-  type CalendarStudent,
 } from "@/lib/training-calendar.server";
+import { loadTraining } from "@/lib/training-record.server";
 import { TRAINING_PLAN_DISTANCES, type TrainingPlanDistance } from "@/lib/training-plan-access";
 import { getOverridesFromPayload } from "@/lib/workout-overrides";
 
@@ -49,7 +43,11 @@ type Row = {
   updated_at: string;
 };
 const COLUMNS = "id, workout_date, position, advanced_from, workout, completed_at, updated_at";
-const toEntry = (r: Row): CalendarEntry => ({
+type StoredEntry = Pick<
+  CalendarEntry,
+  "id" | "date" | "position" | "workout" | "advancedFrom" | "completed" | "seen"
+>;
+const toEntry = (r: Row): StoredEntry => ({
   id: r.id,
   date: r.workout_date,
   position: r.position,
@@ -66,7 +64,7 @@ async function assertFull(id: string, userId: string) {
   return access;
 }
 
-async function getEntry(student: string, id: string): Promise<CalendarEntry> {
+async function getEntry(student: string, id: string): Promise<StoredEntry> {
   const { data, error } = await db
     .from("calendar_workouts")
     .select(COLUMNS)
@@ -76,40 +74,6 @@ async function getEntry(student: string, id: string): Promise<CalendarEntry> {
   if (error) throw fail("Erro ao carregar o treino.", 500);
   if (!data) throw fail("Este treino não existe mais.", 404);
   return toEntry(data as Row);
-}
-
-async function getRuns(student: CalendarStudent, viewer: string, from: string, to: string) {
-  const athleteId = student.user_id;
-  if (!athleteId || !isGarminEnabledFor(athleteId, process.env.GARMIN_TEST_USER_IDS)) return [];
-  const { data: canView, error } = await db.rpc("garmin_user_can_view", {
-    _viewer: viewer,
-    _athlete: athleteId,
-    _purpose: "activities",
-  });
-  if (error) throw fail("Erro ao verificar a permissão.", 500);
-  if (
-    canView !== true ||
-    !(await isGarminSyncAllowed(createGarminStore(db), athleteId, "activities"))
-  )
-    return [];
-  const device = await maySeeDevice(viewer, athleteId);
-  const { data, error: runsError } = await db
-    .from("garmin_activities")
-    .select("summary_id, local_date, duration_seconds, distance_meters, device_name")
-    .eq("user_id", athleteId)
-    .gte("local_date", from)
-    .lte("local_date", to)
-    .order("started_at");
-  if (runsError) throw fail("Erro ao carregar as corridas.", 500);
-  return data.map(
-    (r): CalendarRun => ({
-      id: r.summary_id,
-      date: r.local_date,
-      durationSeconds: r.duration_seconds,
-      distanceMeters: r.distance_meters === null ? null : Number(r.distance_meters),
-      device: device ? r.device_name : null,
-    }),
-  );
 }
 
 export const getTrainingCalendar = createServerFn({ method: "GET" })
@@ -122,32 +86,26 @@ export const getTrainingCalendar = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     const { student, self, mode } = await calendarAccess(data.studentId, context.userId);
-    const [{ data: rows, error }, { zones, ftp }, runs, canSend] = await Promise.all([
-      db
-        .from("calendar_workouts")
-        .select(COLUMNS)
-        .eq("student_id", student.id)
-        .gte("workout_date", data.from)
-        .lte("workout_date", data.to)
-        .order("workout_date")
-        .order("position")
-        .order("created_at"),
-      calendarPaces(student),
-      getRuns(student, context.userId, data.from, data.to),
+    const [{ entries: loaded, runs, zones, ftp, receivingSince }, canSend] = await Promise.all([
+      loadTraining(student, context.userId, data),
       canSyncGarmin(student, context.userId),
     ]);
-    if (error) throw fail("Erro ao carregar o calendário.", 500);
-    const entries = (rows as Row[]).map(toEntry);
+    // Um treino mostrado pode ter a corrida fora do período, e uma corrida, o treino.
+    const shown = (d: { date: string }) => d.date >= data.from && d.date <= data.to;
+    const runRefs = new Set(runs.filter(shown).map((r) => r.ref));
+    const entries = loaded.filter((e) => shown(e) || runRefs.has(e.ref));
+    const refs = new Set(entries.map((e) => e.ref));
+    const own = entries.filter((e) => e.source === "calendar");
     return {
       entries,
-      runs,
+      runs: runs.filter((r) => shown(r) || (r.ref !== null && refs.has(r.ref))),
       zones,
       ftp,
       self,
       mode,
+      receivingSince,
       // null = sem envio à Garmin para este atleta ou para quem está vendo.
-      garmin:
-        canSend && student.user_id ? await garminStatuses(student.user_id, entries, zones) : null,
+      garmin: canSend && student.user_id ? await garminStatuses(student.user_id, own, zones) : null,
     };
   });
 

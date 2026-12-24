@@ -1,7 +1,15 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { CheckCircle2, CircleDashed, CircleHelp, Clock, Footprints } from "lucide-react";
+import {
+  CheckCircle2,
+  CircleDashed,
+  CircleDot,
+  CircleHelp,
+  Clock,
+  Footprints,
+  MessageCircleQuestion,
+} from "lucide-react";
 import { GarminCredit } from "@/components/garmin-credit";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -31,6 +39,9 @@ import { cn } from "@/lib/utils";
 
 const STATUS: Record<ResultStatus, { label: string; icon: typeof Clock; cls: string }> = {
   done: { label: "Feito", icon: CheckCircle2, cls: "text-green-700 dark:text-green-400" },
+  partial: { label: "Parcial", icon: CircleDot, cls: "text-yellow-800 dark:text-yellow-300" },
+  review: { label: "Confirme a corrida", icon: MessageCircleQuestion, cls: "text-foreground" },
+  otherDay: { label: "Treino de outro dia", icon: Footprints, cls: "text-muted-foreground" },
   missed: { label: "Sem corrida", icon: CircleDashed, cls: "text-destructive" },
   today: { label: "Hoje", icon: Clock, cls: "text-primary" },
   upcoming: { label: "A fazer", icon: Clock, cls: "text-muted-foreground" },
@@ -46,6 +57,7 @@ const plannedText = (p: PlannedWorkout) =>
     p.minutes ? `${Math.round(p.minutes)} min` : null,
     p.meters ? runKm(p.meters) : null,
     p.from ? `adiantado de ${dayMonth(p.from)}` : null,
+    p.ranOn ? `corrido em ${dayMonth(p.ranOn)}` : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -55,6 +67,7 @@ export function TrainingResults({ studentId }: { studentId: string }) {
   const { data, isError, isPending } = useQuery({
     queryKey: ["training-results", studentId],
     queryFn: () => getTrainingResults({ data: { studentId } }),
+    refetchInterval: 120_000,
   });
   if (isPending) return <p className="text-sm text-muted-foreground">Carregando…</p>;
   if (isError)
@@ -159,6 +172,7 @@ function WeekCard({
               week.total
                 ? `${week.done} de ${week.total} ${week.total === 1 ? "treino" : "treinos"}`
                 : null,
+              week.extras ? `${week.extras} ${week.extras === 1 ? "extra" : "extras"}` : null,
               week.meters ? runKm(week.meters) : null,
               week.seconds ? hoursText(week.seconds) : null,
             ]
@@ -213,7 +227,7 @@ function DayRow({ day, onOpen }: { day: ResultDay; onOpen: (run: CompletedRun) =
               {garminDevice(run.device)} ·{" "}
               {run.startedAt && run.type && (
                 <>
-                  {runTypeLabel(run.type)} às {runTimeLabel(run.startedAt)} ·{" "}
+                  {runTypeLabel(run.type)} às {runTimeLabel(run.startedAt, run.utcOffset)} ·{" "}
                 </>
               )}
               <button
@@ -229,7 +243,9 @@ function DayRow({ day, onOpen }: { day: ResultDay; onOpen: (run: CompletedRun) =
         {day.runs.length === 0 && (
           <p className="text-muted-foreground">
             {day.status === "done"
-              ? "Marcado como feito no calendário"
+              ? day.planned.some((p) => p.ranOn)
+                ? "Corrido em outro dia"
+                : "Marcado como feito no calendário"
               : day.status === "unknown"
                 ? "Sem informação de corrida neste dia"
                 : day.status === "missed"

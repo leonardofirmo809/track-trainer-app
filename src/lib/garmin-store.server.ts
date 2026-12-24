@@ -370,6 +370,7 @@ export function createGarminActivityStore(db: Db): GarminWebhookDeps["activities
         _distance: run.distanceMeters,
         _heart_rate: run.avgHeartRate,
         _manual: run.manual,
+        _offset: run.utcOffset,
       });
       check("gravar corrida", error);
       return data === true;

@@ -25,11 +25,17 @@ const MAX_BODY = 1_000_000;
 const MAX_DETAILS_BODY = 12_000_000;
 const MAX_DEPTH = 6;
 
-export type GarminWebhookKind =
-  | "deregistrations"
-  | "permissions"
-  | "activities"
-  | "activity-details";
+const KINDS = ["deregistrations", "permissions", "activities", "activity-details"] as const;
+export type GarminWebhookKind = (typeof KINDS)[number];
+const isKind = (kind: string): kind is GarminWebhookKind =>
+  (KINDS as readonly string[]).includes(kind);
+
+/** O que fica registrado de cada aviso: nada do atleta, do conteúdo ou do endereço. */
+export type GarminNotice = {
+  kind: GarminWebhookKind | "outro";
+  status: number;
+  durationMs: number;
+};
 
 export type GarminWebhookDeps = GarminSessionDeps & {
   activities: {
@@ -61,18 +67,40 @@ export async function isGarminWebhookKey(given: string, secret: string | undefin
   return a === b;
 }
 
+/** Atende e registra. Um erro inesperado vira 503; falha no registro não muda a resposta. */
+export async function answerGarminWebhook(
+  kind: string,
+  request: Request,
+  loadDeps: () => Promise<GarminWebhookDeps>,
+  save: (notice: GarminNotice) => Promise<void>,
+): Promise<Response> {
+  const message = (e: unknown) => (e instanceof Error ? e.message : "erro desconhecido");
+  const startedAt = Date.now();
+  let response: Response;
+  try {
+    response = await handleGarminWebhook(kind, request, loadDeps);
+  } catch (e) {
+    console.error("[Garmin] webhook:", message(e));
+    response = reply(503);
+  }
+  try {
+    await save({
+      kind: isKind(kind) ? kind : "outro",
+      status: response.status,
+      durationMs: Date.now() - startedAt,
+    });
+  } catch (e) {
+    console.error("[Garmin] registro do aviso:", message(e));
+  }
+  return response;
+}
+
 export async function handleGarminWebhook(
   kind: string,
   request: Request,
   loadDeps: () => Promise<GarminWebhookDeps>,
 ): Promise<Response> {
-  if (
-    kind !== "deregistrations" &&
-    kind !== "permissions" &&
-    kind !== "activities" &&
-    kind !== "activity-details"
-  )
-    return reply(404);
+  if (!isKind(kind)) return reply(404);
   const limit = kind === "activity-details" ? MAX_DETAILS_BODY : MAX_BODY;
   const tooBig = () => {
     console.error(`[Garmin] webhook ${kind}: corpo maior que ${limit} bytes.`);

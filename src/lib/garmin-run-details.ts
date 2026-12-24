@@ -145,9 +145,15 @@ export function collectGarminRunDetails(
 ) {
   if (!value || typeof value !== "object" || depth > 4) return out;
   const v = value as Raw;
-  if (typeof v.userId === "string" && v.userId && Array.isArray(v.samples)) {
+  // A especificação não obriga "samples": sem amostras é um detalhe válido, só não há o que guardar.
+  if (
+    typeof v.userId === "string" &&
+    v.userId &&
+    (Array.isArray(v.samples) || isObject(v.summary))
+  ) {
     out.found++;
     const summary = isObject(v.summary) ? v.summary : {};
+    const samples = Array.isArray(v.samples) ? v.samples : [];
     const start = num(summary.startTimeInSeconds);
     if (
       typeof summary.activityType === "string" &&
@@ -156,7 +162,7 @@ export function collectGarminRunDetails(
       start > 0 &&
       start < 4_000_000_000
     ) {
-      const details = summarize(start, v.samples, v.laps);
+      const details = summarize(start, samples, v.laps);
       if (details)
         out.details.push({
           garminUserId: v.userId,

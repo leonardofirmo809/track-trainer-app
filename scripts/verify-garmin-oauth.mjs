@@ -223,6 +223,18 @@ try {
     "manutenção conclui a saída e apaga os tokens",
   );
   ok((await outcome(sync(b))) === "ok", "outro atleta continua sincronizando");
+  await webhook("deregistrations", other.userId);
+  ok(
+    (await connection(b)).status === "connected",
+    "aviso atrasado não derruba quem acabou de reconectar",
+  );
+  await must(
+    db
+      .from("garmin_connections")
+      .update({ connected_at: new Date(Date.now() - 2 * 3_600_000).toISOString() })
+      .eq("user_id", b)
+      .select("user_id"),
+  );
   ok((await webhook("deregistrations", other.userId)).status === 200, "desregistro aceito");
   ok((await connection(b)).disconnect_reason === "garmin", "desregistro encerra a conexão");
 

@@ -20,6 +20,7 @@ import {
   withGarminSync,
 } from "../../src/lib/garmin-session.server.ts";
 import {
+  answerGarminWebhook,
   collectGarminUserIds,
   handleGarminWebhook,
   isGarminWebhookKey,
@@ -285,6 +286,7 @@ test("webhook deregistration ends only the named athlete, without calling Garmin
   const t = await setup();
   const a = await t.connect("a");
   const b = await t.connect("b");
+  a.connectedAt = new Date(Date.now() - 3_601_000).toISOString();
   t.calls.length = 0;
   const send = () =>
     handleGarminWebhook(
@@ -298,6 +300,69 @@ test("webhook deregistration ends only the named athlete, without calling Garmin
   assert.equal((await send()).status, 200, "aviso repetido");
   assert.deepEqual(t.calls, []);
   assert.deepEqual(t.eventNames(), ["disconnected"]);
+});
+
+test("a deregistration right after reconnecting is checked with Garmin", async () => {
+  const t = await setup();
+  const send = () =>
+    handleGarminWebhook(
+      "deregistrations",
+      post({ x: [{ userId: "garmin-a" }] }),
+      async () => t.deps,
+    );
+  let row = await t.connect("a");
+  assert.equal((await send()).status, 200);
+  assert.equal(row.status, "connected", "aviso atrasado da conexão anterior");
+  assert.ok(row.refreshTokenEnc);
+
+  t.control.fail = () => new Response(null, { status: 500 });
+  assert.equal((await send()).status, 503, "sem resposta da Garmin: para e pede para repetir");
+  assert.equal(row.status, "suspended");
+
+  for (const status of [401, 403]) {
+    t.control.fail = undefined;
+    row = await t.connect("a");
+    // 401 no uso e token de renovação recusado: a autorização acabou mesmo.
+    t.control.fail = (u) =>
+      u.endsWith("/permissions")
+        ? new Response(null, { status })
+        : /token/.test(u)
+          ? Response.json({ error: "invalid_grant" }, { status: 400 })
+          : undefined;
+    assert.equal((await send()).status, 200);
+    assert.deepEqual([row.status, row.refreshTokenEnc], ["disconnected", ""], `Garmin ${status}`);
+  }
+
+  t.control.fail = undefined;
+  row = await t.connect("a");
+  await t.store.requestDisconnect("a");
+  assert.equal((await send()).status, 200);
+  assert.equal(row.status, "disconnected", "quem pediu para sair não volta");
+});
+
+test("every notice is recorded without athlete, content or key", async () => {
+  const t = await setup();
+  await t.connect("a");
+  const notices: object[] = [];
+  const answer = (kind: string, body: unknown, save = async (n: object) => void notices.push(n)) =>
+    answerGarminWebhook(kind, post(body), async () => t.deps, save);
+  assert.equal((await answer("activity-details", { x: [] })).status, 400);
+  assert.equal((await answer("permissions", { userId: "garmin-a" })).status, 200);
+  assert.equal((await answer("chave-ou-endereco-errado", {})).status, 404);
+  assert.deepEqual(
+    notices.map((n) => ({ ...n, durationMs: 0 })),
+    [
+      { kind: "activity-details", status: 400, durationMs: 0 },
+      { kind: "permissions", status: 200, durationMs: 0 },
+      { kind: "outro", status: 404, durationMs: 0 },
+    ],
+  );
+  const broken = async () => {
+    throw new Error("banco fora do ar");
+  };
+  assert.equal((await answer("permissions", { userId: "garmin-a" }, broken)).status, 200);
+  const crash = await answerGarminWebhook("permissions", post({ userId: "x" }), broken, broken);
+  assert.equal(crash.status, 503);
 });
 
 test("webhook permissions change trusts Garmin's answer, not the body", async () => {
@@ -386,6 +451,9 @@ test("webhook activity-details needs its own consent", async () => {
     [["a", new Date(start * 1000).toISOString()]],
   );
   assert.equal((await send({ activityDetails: [{ userId: "garmin-a" }] })).status, 400);
+  const { samples: _, laps: __, ...bare } = entry("garmin-a");
+  assert.equal((await send({ activityDetails: [bare] })).status, 200, "sem amostras é válido");
+  assert.equal(t.savedDetails.length, 1, "e não há o que guardar");
   t.control.saveFails = true;
   assert.equal((await send(body)).status, 503);
 });

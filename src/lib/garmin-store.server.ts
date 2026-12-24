@@ -3,7 +3,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { GarminSealedTokens, GarminStore } from "./garmin-oauth.server.ts";
 import type { GarminLiveConnection, GarminSessionStore } from "./garmin-session.server.ts";
-import type { GarminWebhookDeps } from "./garmin-webhook.server.ts";
+import type { GarminNotice, GarminWebhookDeps } from "./garmin-webhook.server.ts";
 import type { GarminSendStatus, GarminSendStore } from "./garmin-workout-send.server.ts";
 import { GARMIN_CONSENT_VERSION, type GarminPurpose } from "./garmin-consent.ts";
 
@@ -17,7 +17,7 @@ function check(step: string, error: { code?: string } | null) {
 }
 
 const LIVE_COLUMNS =
-  "user_id, status, access_token_enc, refresh_token_enc, access_expires_at, refresh_expires_at, permissions, disconnect_requested_at";
+  "user_id, status, access_token_enc, refresh_token_enc, access_expires_at, refresh_expires_at, permissions, connected_at, disconnect_requested_at";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const toLive = (r: any): GarminLiveConnection => ({
@@ -28,6 +28,7 @@ const toLive = (r: any): GarminLiveConnection => ({
   accessExpiresAt: r.access_expires_at,
   refreshExpiresAt: r.refresh_expires_at,
   permissions: r.permissions,
+  connectedAt: r.connected_at,
   disconnectRequested: r.disconnect_requested_at !== null,
 });
 
@@ -392,6 +393,21 @@ export function createGarminActivityStore(db: Db): GarminWebhookDeps["activities
       return data === true;
     },
   };
+}
+
+/** Falhar aqui nunca muda a resposta dada à Garmin. */
+export async function saveGarminNotice(db: Db, notice: GarminNotice) {
+  const { error } = await db.from("garmin_webhook_log").insert({
+    kind: notice.kind,
+    status: notice.status,
+    duration_ms: notice.durationMs,
+  });
+  check("registrar aviso", error);
+}
+
+export async function deleteOldGarminNotices(db: Db, before: string) {
+  const { error } = await db.from("garmin_webhook_log").delete().lt("received_at", before);
+  check("limpar avisos antigos", error);
 }
 
 /** Aceite dos detalhes por quem já está conectado. Aceitar de novo não muda nada. */

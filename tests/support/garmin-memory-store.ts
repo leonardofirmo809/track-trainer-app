@@ -10,6 +10,7 @@ import type { GarminPurpose } from "../../src/lib/garmin-consent.ts";
 
 type Row = Omit<GarminNewConnection, "accessExpiresAt"> & {
   accessExpiresAt: string;
+  connectedAt: string;
   status: "connected" | "suspended" | "disconnected";
   disconnectRequested: boolean;
   lockUntil: string | null;
@@ -48,6 +49,7 @@ export function createGarminMemoryStore() {
           return "in_use";
       connections.set(row.userId, {
         ...row,
+        connectedAt: new Date().toISOString(),
         status: "connected",
         disconnectRequested: false,
         lockUntil: null,

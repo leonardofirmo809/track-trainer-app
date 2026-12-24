@@ -25,6 +25,8 @@ const LOCK_WAIT_MS = 15_000;
 /** Renova quem está parado antes que o refresh token (cerca de 90 dias) vença. */
 const RENEW_BEFORE_MS = 30 * 86_400_000;
 const MAINTENANCE_BATCH = 8;
+/** Numa conexão mais nova que isto, um desregistro pode ser da conexão anterior. */
+const LATE_NOTICE_MS = 3_600_000;
 
 export type GarminDisconnectReason = "athlete" | "garmin" | "token_invalid" | "token_expired";
 export type GarminSource = "athlete" | "garmin" | "system";
@@ -62,6 +64,7 @@ export type GarminLiveConnection = {
   accessExpiresAt: string | null;
   refreshExpiresAt: string | null;
   permissions: string[];
+  connectedAt: string;
   disconnectRequested: boolean;
 };
 
@@ -277,11 +280,27 @@ export async function disconnectGarmin(
   return "disconnected";
 }
 
-/** Aviso de desregistro: a autorização acabou na Garmin, então só encerra aqui. */
+/**
+ * Aviso de desregistro: a autorização acabou na Garmin, então só encerra aqui.
+ * Quem acabou de reconectar pode receber o aviso atrasado da conexão anterior:
+ * nesse caso a Garmin confirma se a atual vale. Sem resposta dela, suspende e a
+ * manutenção decide.
+ */
 export async function handleGarminDeregistration(
-  { store }: Pick<GarminSessionDeps, "store">,
+  deps: GarminSessionDeps,
   userId: string,
 ): Promise<void> {
+  const { store } = deps;
+  const row = await store.getLive(userId);
+  if (!row) return;
+  if (!row.disconnectRequested && Date.now() - Date.parse(row.connectedAt) < LATE_NOTICE_MS) {
+    try {
+      return await refreshGarminPermissions(deps, userId, "garmin");
+    } catch (e) {
+      // 403 junto com o aviso: a Garmin não reconhece mais este atleta.
+      if (!(e instanceof GarminApiError && e.status === 403)) throw e;
+    }
+  }
   if (await store.finishDisconnect(userId, "garmin", null))
     await store.audit({ userId, event: "disconnected", source: "garmin", reason: "garmin" });
 }

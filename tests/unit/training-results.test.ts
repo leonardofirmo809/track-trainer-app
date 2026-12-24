@@ -12,6 +12,7 @@ import {
   type PlanInput,
 } from "../../src/lib/training-results.ts";
 import {
+  DEFAULT_CRITERIA as std,
   matchRuns,
   outcomeOf,
   weekTotals,
@@ -55,8 +56,8 @@ const base: Input = {
   receivingSince: "2026-12-16",
 };
 const match = ({ links = [], runs, ...i }: Input) =>
-  matchRuns(prescribed({ ...i, from: "2026-11-23", to: "2027-01-31" }), runs, links);
-const build = (input: Input) => buildResults({ ...input, ...match(input) });
+  matchRuns(prescribed({ ...i, from: "2026-11-23", to: "2027-01-31" }), runs, links, std);
+const build = (input: Input) => buildResults({ ...input, ...match(input), criteria: std });
 const cal = (id: string, date: string, patch: Partial<Prescribed> = {}): Prescribed => ({
   ref: `cal:${id}`,
   planKey: null,
@@ -207,22 +208,29 @@ test("partial, manual and extra runs in the weekly summary", () => {
     { ...run("3", "2026-12-24", 3000), ref: "none" },
     { ...run("4", "2026-12-14"), ref: null },
   ];
-  const t = weekTotals("2026-12-21", items, runs, "2026-12-25", "2026-12-01");
+  const t = weekTotals("2026-12-21", items, runs, "2026-12-25", "2026-12-01", std);
   assert.deepEqual([t.planned, t.done, t.partial, t.missed, t.extras], [5, 3, 1, 1, 1]);
   assert.deepEqual([t.doneMeters, t.extraMeters, t.doneMinutes], [10000, 3000, 60]);
   assert.equal(t.adherence, 75);
   assert.equal(
-    weekTotals("2026-12-21", items, [], "2026-12-25", null).adherence,
+    weekTotals("2026-12-21", items, [], "2026-12-25", null, std).adherence,
     100,
     "sem receber corridas ninguém é cobrado",
   );
-  const before = weekTotals("2026-12-07", [cal("p", "2026-12-08")], [], "2026-12-25", "2026-12-14");
+  const before = weekTotals(
+    "2026-12-07",
+    [cal("p", "2026-12-08")],
+    [],
+    "2026-12-25",
+    "2026-12-14",
+    std,
+  );
   assert.equal(before.noData, true, "falta de dado não é zero");
   assert.equal(t.noData, false);
-  assert.equal(outcomeOf(items[2], runs, "2026-12-25", null).percent, 50);
+  assert.equal(outcomeOf(items[2], runs, "2026-12-25", null, std).percent, 50);
   const noData = { ...run("9", "2026-12-21", null), ref: "cal:x" };
   const byDistance = cal("x", "2026-12-21", { minutes: null, measure: "distance" });
-  assert.deepEqual(outcomeOf(byDistance, [noData], "2026-12-25", null).percent, null);
+  assert.deepEqual(outcomeOf(byDistance, [noData], "2026-12-25", null, std).percent, null);
 });
 
 test("the plan covers only the current cycle, from its start to its end", () => {

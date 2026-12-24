@@ -10,8 +10,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { runDateLabel, runKm, type CompletedRun } from "@/lib/garmin-activities";
-import { DONE_PERCENT } from "@/lib/training-match";
-import { hoursText } from "@/lib/training-results";
+import { hoursText, paceText } from "@/lib/training-results";
 import { getRunLink, setRunLink } from "@/lib/training-results.functions";
 
 type Volume = { minutes: number | null; meters: number | null };
@@ -20,13 +19,23 @@ const volumeText = (v: Volume) =>
     .filter(Boolean)
     .join(" · ");
 
+/** Também usado pelo painel, para as zonas previstas. */
+export const useRunLink = (studentId: string, runId: string) =>
+  useQuery({
+    queryKey: ["run-link", studentId, runId],
+    queryFn: () => getRunLink({ data: { studentId, runId } }),
+  });
+
+const PACE_VERDICT = {
+  on: "Ritmo médio dentro do previsto.",
+  faster: "Ritmo médio mais rápido que o previsto.",
+  slower: "Ritmo médio mais lento que o previsto.",
+};
+
 /** O treino previsto desta corrida, com a comparação e a troca do vínculo. */
 export function RunLinkSection({ studentId, run }: { studentId: string; run: CompletedRun }) {
   const qc = useQueryClient();
-  const { data, isPending, isError } = useQuery({
-    queryKey: ["run-link", studentId, run.id],
-    queryFn: () => getRunLink({ data: { studentId, runId: run.id } }),
-  });
+  const { data, isPending, isError } = useRunLink(studentId, run.id);
   const [changing, setChanging] = useState(false);
   const [choice, setChoice] = useState("");
   const [busy, setBusy] = useState(false);
@@ -70,6 +79,11 @@ export function RunLinkSection({ studentId, run }: { studentId: string; run: Com
           "Distância",
           linked.meters ? runKm(linked.meters) : null,
           run.distanceMeters ? runKm(run.distanceMeters) : null,
+        ],
+        [
+          "Ritmo médio",
+          linked.pace && paceText(linked.pace.planned, 1000),
+          run.distanceMeters ? paceText(run.durationSeconds, run.distanceMeters) : null,
         ],
       ]
     : [];
@@ -115,10 +129,11 @@ export function RunLinkSection({ studentId, run }: { studentId: string; run: Com
             <p>
               <strong>{linked.percent}%</strong> do previsto.{" "}
               <span className="text-muted-foreground">
-                Conta como feito a partir de {DONE_PERCENT}%.
+                Conta como feito a partir de {data.donePercent}%.
               </span>
             </p>
           )}
+          {linked.pace && <p>{PACE_VERDICT[linked.pace.verdict]}</p>}
         </>
       )}
       {choosing && (

@@ -2,7 +2,7 @@
  * Verifica as migrations do Garmin (base e ciclo de vida) no Supabase LOCAL.
  *
  * Aplica as migrations (se ainda não estiverem aplicadas) e roda
- * supabase/tests/garmin_{phase1,lifecycle,coach_sending,activities,run_details,webhook_log,run_links}.sql e student_invites.sql numa única transação que sempre termina em
+ * supabase/tests/garmin_{phase1,lifecycle,coach_sending,activities,run_details,webhook_log,run_links}.sql, company_training_criteria.sql e student_invites.sql numa única transação que sempre termina em
  * ROLLBACK: não deixa tabelas nem dados. Fala só com o container Docker local
  * — não lê URL, chave ou .env, então não tem como alcançar a produção.
  *
@@ -49,6 +49,7 @@ const migrations = [
   ["garmin_webhook_log", "20261224230000_garmin_webhook_log.sql"],
   ["calendar_workouts", "20261224090000_training_calendar.sql"],
   ["garmin_run_links", "20261225090000_garmin_run_links.sql"],
+  ["company_training_criteria", "20261225120000_company_training_criteria.sql"],
 ];
 const probe = psql(
   migrations
@@ -86,6 +87,7 @@ const run = psql(
     ),
     read("supabase/tests/garmin_webhook_log.sql"),
     read("supabase/tests/garmin_run_links.sql"),
+    read("supabase/tests/company_training_criteria.sql"),
     read("supabase/tests/student_invites.sql"),
     "ROLLBACK;",
   ].join("\n"),

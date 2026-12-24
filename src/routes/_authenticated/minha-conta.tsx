@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getMyCompany, updateMyCompanyName } from "@/lib/company-settings.functions";
 import { ChangePasswordCard } from "@/components/account/ChangePasswordCard";
+import { TrainingCriteriaCard } from "@/components/account/TrainingCriteriaCard";
 import { GarminCard } from "@/components/integracoes/GarminCard";
 
 export const Route = createFileRoute("/_authenticated/minha-conta")({
@@ -108,6 +109,7 @@ function MinhaConta() {
 
       {/* Empresa — visível somente para quem é owner de alguma empresa */}
       {myCompanyQ.data && <CompanyCard company={myCompanyQ.data} />}
+      {myCompanyQ.data && <TrainingCriteriaCard companyId={myCompanyQ.data.id} />}
 
       <GarminCard outcome={garminOutcome} />
 

@@ -21,8 +21,10 @@ import {
   type CalendarStudent,
 } from "@/lib/training-calendar.server";
 import {
+  DEFAULT_CRITERIA,
   matchRuns,
   measureOf,
+  type Criteria,
   type LinkSnapshot,
   type Prescribed,
   type SavedLink,
@@ -163,6 +165,25 @@ async function receivedRuns(athleteId: string | null, viewer: string, from: stri
   };
 }
 
+/** Critérios da assessoria do atleta, ou os padrões. */
+export async function loadCriteria(companyId: string | null): Promise<Criteria> {
+  if (!companyId) return DEFAULT_CRITERIA;
+  const { data, error } = await db
+    .from("company_training_criteria")
+    .select("done_percent, match_min, match_max, pace_tolerance")
+    .eq("company_id", companyId)
+    .maybeSingle();
+  if (error) throw fail("Erro ao carregar os critérios dos treinos.");
+  return data
+    ? {
+        donePercent: data.done_percent,
+        matchMin: data.match_min,
+        matchMax: data.match_max,
+        paceTolerance: data.pace_tolerance,
+      }
+    : DEFAULT_CRITERIA;
+}
+
 export const calendarRef = (id: string) => `cal:${id}`;
 
 /** false = o treino já é de outra corrida, ou a corrida foi apagada. */
@@ -217,7 +238,7 @@ export async function loadTraining(
   // Semanas inteiras: a escolha entre calendário e planilha é por semana.
   const from = planMonday(addDays(period.from, -MARGIN_DAYS));
   const to = addDays(planMonday(addDays(period.to, MARGIN_DAYS)), 6);
-  const [plans, calendar, { zones, ftp }, received] = await Promise.all([
+  const [plans, calendar, { zones, ftp }, received, criteria] = await Promise.all([
     db
       .from("training_plans")
       .select("plan_type, payload, start_date, end_date, created_at")
@@ -238,6 +259,7 @@ export async function loadTraining(
       .order("created_at"),
     calendarPaces(student),
     receivedRuns(student.user_id, viewer, from, to),
+    loadCriteria(student.company_id),
   ]);
   if (plans.error || calendar.error) throw fail("Erro ao carregar os treinos.");
   const rows = new Map((calendar.data as Row[]).map((r) => [calendarRef(r.id), r]));
@@ -257,11 +279,13 @@ export async function loadTraining(
         completed: r.completed_at !== null,
         source: "calendar",
         measure: measureOf(r.workout),
+        workout: r.workout,
         ...plannedOf(r.workout, ftp),
       })),
     }),
     received?.runs ?? [],
     received?.links ?? [],
+    criteria,
   );
   // Grava o vínculo sem dúvida: mover o treino depois não o desfaz.
   await Promise.all(
@@ -280,7 +304,7 @@ export async function loadTraining(
       position: row?.position ?? 0,
       advancedFrom: i.from,
       // Planilha do editor avançado ou de um ciclo anterior: só o nome e os totais.
-      workout: row?.workout ?? i.workout ?? { code: "", type: i.name, zones: [], sections: [] },
+      workout: i.workout ?? { code: "", type: i.name, zones: [], sections: [] },
       completed: i.completed,
       seen: row?.updated_at ?? "",
       source: i.source,
@@ -289,5 +313,14 @@ export async function loadTraining(
       measure: i.measure,
     };
   });
-  return { today, items, entries, runs, zones, ftp, receivingSince: received?.since ?? null };
+  return {
+    today,
+    items,
+    entries,
+    runs,
+    zones,
+    ftp,
+    criteria,
+    receivingSince: received?.since ?? null,
+  };
 }

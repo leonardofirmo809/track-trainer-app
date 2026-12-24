@@ -5,6 +5,7 @@ import { addDays, planDay, planMonday, type PlanMove } from "./plan-moves.ts";
 import type { CalendarWorkout } from "./training-calendar.ts";
 import {
   isExtra,
+  type Criteria,
   outcomeOf,
   type LinkedRun,
   type OutcomeStatus,
@@ -141,8 +142,9 @@ export function buildResults(input: {
   runs: LinkedRun[];
   /** Desde quando as corridas chegam; nulo = não chegam (ou quem vê não pode). */
   receivingSince: string | null;
+  criteria: Criteria;
 }): ResultWeek[] {
-  const { today, items, runs, receivingSince } = input;
+  const { today, items, runs, receivingSince, criteria } = input;
   const weeks: ResultWeek[] = [];
   for (let w = 0; w < RESULT_WEEKS; w++) {
     const monday = addDays(planMonday(today), -7 * w);
@@ -160,7 +162,7 @@ export function buildResults(input: {
       const planned = items
         .filter((i) => i.date === date)
         .map((i): PlannedWorkout => {
-          const { status, run } = outcomeOf(i, runs, today, receivingSince);
+          const { status, run } = outcomeOf(i, runs, today, receivingSince, criteria);
           return {
             name: i.name,
             minutes: i.minutes,

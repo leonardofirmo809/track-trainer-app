@@ -86,10 +86,11 @@ export const getTrainingCalendar = createServerFn({ method: "GET" })
   )
   .handler(async ({ data, context }) => {
     const { student, self, mode } = await calendarAccess(data.studentId, context.userId);
-    const [{ entries: loaded, runs, zones, ftp, receivingSince }, canSend] = await Promise.all([
-      loadTraining(student, context.userId, data),
-      canSyncGarmin(student, context.userId),
-    ]);
+    const [{ entries: loaded, runs, zones, ftp, criteria, receivingSince }, canSend] =
+      await Promise.all([
+        loadTraining(student, context.userId, data),
+        canSyncGarmin(student, context.userId),
+      ]);
     // Um treino mostrado pode ter a corrida fora do período, e uma corrida, o treino.
     const shown = (d: { date: string }) => d.date >= data.from && d.date <= data.to;
     const runRefs = new Set(runs.filter(shown).map((r) => r.ref));
@@ -104,6 +105,7 @@ export const getTrainingCalendar = createServerFn({ method: "GET" })
       self,
       mode,
       receivingSince,
+      criteria,
       // null = sem envio à Garmin para este atleta ou para quem está vendo.
       garmin: canSend && student.user_id ? await garminStatuses(student.user_id, own, zones) : null,
     };

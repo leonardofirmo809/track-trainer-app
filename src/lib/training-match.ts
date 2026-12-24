@@ -3,15 +3,36 @@
 //
 // A Garmin não informa de qual treino enviado a corrida saiu. O vínculo automático
 // só acontece quando não há dúvida; nos outros casos a pessoa escolhe.
+import { z } from "zod";
 import type { CompletedRun } from "./garmin-activities.ts";
 import { addDays, planMonday } from "./plan-moves.ts";
 import type { CalendarWorkout } from "./training-calendar.ts";
 
-/** Duração ou distância entre estas partes do previsto: pode ser o mesmo treino. */
-const MATCH_MIN = 0.5;
-const MATCH_MAX = 1.5;
-/** Cumprido a partir desta porcentagem do previsto; abaixo disso, parcial. */
-export const DONE_PERCENT = 80;
+/** Mínimo e máximo de cada critério; os mesmos da tabela company_training_criteria. */
+export const CRITERIA_LIMITS = {
+  donePercent: [50, 100],
+  matchMin: [10, 100],
+  matchMax: [100, 300],
+  paceTolerance: [0, 120],
+} as const;
+const within = ([min, max]: readonly [number, number]) => z.number().int().min(min).max(max);
+export const criteriaSchema = z.object({
+  /** Cumprido a partir desta % do previsto; abaixo disso, parcial. */
+  donePercent: within(CRITERIA_LIMITS.donePercent),
+  /** Duração ou distância entre estas % do previsto: pode ser o mesmo treino. */
+  matchMin: within(CRITERIA_LIMITS.matchMin),
+  matchMax: within(CRITERIA_LIMITS.matchMax),
+  /** Segundos por km de diferença que ainda são o ritmo previsto. */
+  paceTolerance: within(CRITERIA_LIMITS.paceTolerance),
+});
+export type Criteria = z.infer<typeof criteriaSchema>;
+/** Para quem corre sem assessoria ou enquanto ela não escolhe os seus. */
+export const DEFAULT_CRITERIA: Criteria = {
+  donePercent: 80,
+  matchMin: 50,
+  matchMax: 150,
+  paceTolerance: 15,
+};
 /** Distância, em dias, entre a corrida e o treino que se pode ligar a ela. */
 export const LINK_DAYS = 7;
 
@@ -61,9 +82,9 @@ const ratios = (p: Amount, run: CompletedRun) => ({
   distance: p.meters && run.distanceMeters ? run.distanceMeters / p.meters : null,
 });
 
-export function mayMatch(p: Amount, run: CompletedRun): boolean {
+export function mayMatch(p: Amount, run: CompletedRun, c: Criteria): boolean {
   const { time, distance } = ratios(p, run);
-  return [time, distance].some((r) => r !== null && r >= MATCH_MIN && r <= MATCH_MAX);
+  return [time, distance].some((r) => r !== null && r * 100 >= c.matchMin && r * 100 <= c.matchMax);
 }
 
 /** Quanto do previsto foi feito; nulo quando não dá para medir. */
@@ -82,7 +103,12 @@ const planKeyOfRef = (ref: string) => {
  * Resolve os vínculos gravados e propõe os automáticos (`created`), que quem chama
  * grava. `items` volta com os treinos de ciclos anteriores que ainda têm corrida.
  */
-export function matchRuns(items: Prescribed[], runs: CompletedRun[], links: SavedLink[]) {
+export function matchRuns(
+  items: Prescribed[],
+  runs: CompletedRun[],
+  links: SavedLink[],
+  criteria: Criteria,
+) {
   const all = [...items];
   const taken = new Set<string>();
   const saved = new Map(links.map((l) => [l.runId, l]));
@@ -120,7 +146,7 @@ export function matchRuns(items: Prescribed[], runs: CompletedRun[], links: Save
     const day = all.filter((i) => i.date === run.date);
     const sameDay = linked.filter((r) => r.date === run.date && r.ref !== "none");
     if (day.length !== 1 || sameDay.length !== 1) continue;
-    if (taken.has(day[0].ref) || !mayMatch(day[0], run)) continue;
+    if (taken.has(day[0].ref) || !mayMatch(day[0], run, criteria)) continue;
     run.ref = day[0].ref;
     taken.add(run.ref);
     created.push({ runId: run.id, item: day[0] });
@@ -145,12 +171,13 @@ export function outcomeOf(
   runs: LinkedRun[],
   today: string,
   receivingSince: string | null,
+  criteria: Criteria,
 ): Outcome {
   const run = runs.find((r) => r.ref === item.ref) ?? null;
   if (run) {
     const percent = percentDone(item, run);
     return {
-      status: percent !== null && percent < DONE_PERCENT ? "partial" : "done",
+      status: percent !== null && percent < criteria.donePercent ? "partial" : "done",
       run,
       percent,
     };
@@ -199,11 +226,12 @@ export function weekTotals(
   runs: LinkedRun[],
   today: string,
   receivingSince: string | null,
+  criteria: Criteria,
 ): WeekTotals {
   const last = addDays(monday, 6);
   const inWeek = (d: { date: string }) => d.date >= monday && d.date <= last;
   const week = items.filter(inWeek);
-  const statuses = week.map((i) => outcomeOf(i, runs, today, receivingSince).status);
+  const statuses = week.map((i) => outcomeOf(i, runs, today, receivingSince, criteria).status);
   const count = (...list: OutcomeStatus[]) => statuses.filter((s) => list.includes(s)).length;
   const sum = <T>(list: T[], value: (x: T) => number | null) =>
     list.reduce((a, x) => a + (value(x) ?? 0), 0);

@@ -6,6 +6,7 @@ import type { RunExtras } from "@/lib/garmin-activities";
 import { timeInZones, type PaceZone, type RunDetails } from "@/lib/garmin-run-details";
 import { addDays, planMonday, todayInBrazil } from "@/lib/plan-moves";
 import { calendarDb as db, calendarPaces } from "@/lib/training-calendar.server";
+import { comparePace, plannedZones } from "@/lib/training-compare";
 import { LINK_DAYS, percentDone, type Prescribed } from "@/lib/training-match";
 import { loadTraining, maySee, saveRunLink } from "@/lib/training-record.server";
 import { buildResults, resultsSince } from "@/lib/training-results";
@@ -19,7 +20,7 @@ export const getTrainingResults = createServerFn({ method: "GET" })
   .handler(async ({ data, context }) => {
     const student = await assertCanManageStudentTraining(data.studentId, context.userId, true);
     const today = todayInBrazil();
-    const { items, runs, receivingSince } = await loadTraining(student, context.userId, {
+    const { items, runs, receivingSince, criteria } = await loadTraining(student, context.userId, {
       from: resultsSince(today),
       to: addDays(planMonday(today), 6),
     });
@@ -27,7 +28,7 @@ export const getTrainingResults = createServerFn({ method: "GET" })
       self: student.user_id === context.userId,
       // Quem cuida do atleta não fica sabendo qual das condições falta.
       receiving: receivingSince !== null,
-      weeks: buildResults({ today, items, runs, receivingSince }),
+      weeks: buildResults({ today, items, runs, receivingSince, criteria }),
     };
   });
 
@@ -47,13 +48,15 @@ async function linkContext(studentId: string, runId: string, viewer: string) {
   if (!data) throw new Response("Corrida não encontrada.", { status: 404 });
   const from = addDays(data.local_date, -LINK_DAYS);
   const to = addDays(data.local_date, LINK_DAYS);
-  const { items, runs } = await loadTraining(student, viewer, { from, to });
+  const { items, runs, ftp, criteria } = await loadTraining(student, viewer, { from, to });
   const run = runs.find((r) => r.id === runId);
   if (!run) throw new Response("Corrida não encontrada.", { status: 404 });
   const taken = new Set(runs.filter((r) => r.id !== runId).map((r) => r.ref));
   return {
     athleteId,
     run,
+    ftp,
+    criteria,
     linked: items.find((i) => i.ref === run.ref) ?? null,
     options: items.filter(
       (i) => i.date >= from && i.date <= to && i.source !== "past" && !taken.has(i.ref),
@@ -67,7 +70,11 @@ export const getRunLink = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => runTarget.parse(input))
   .handler(async ({ data, context }) => {
-    const { run, linked, options } = await linkContext(data.studentId, data.runId, context.userId);
+    const { run, linked, options, ftp, criteria } = await linkContext(
+      data.studentId,
+      data.runId,
+      context.userId,
+    );
     const view = ({ ref, date, name, minutes, meters }: Prescribed) => ({
       ref,
       date,
@@ -77,7 +84,13 @@ export const getRunLink = createServerFn({ method: "GET" })
     });
     return {
       ref: run.ref,
-      linked: linked && { ...view(linked), percent: percentDone(linked, run) },
+      linked: linked && {
+        ...view(linked),
+        percent: percentDone(linked, run),
+        pace: comparePace(linked, run, criteria.paceTolerance),
+        zones: plannedZones(linked.workout, ftp),
+      },
+      donePercent: criteria.donePercent,
       options: options.map(view),
     };
   });

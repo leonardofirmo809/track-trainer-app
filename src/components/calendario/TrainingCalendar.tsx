@@ -63,7 +63,7 @@ import {
   saveToCalendarLibrary,
   sendCalendarWorkout,
 } from "@/lib/training-calendar.functions";
-import { outcomeOf, weekTotals, type LinkedRun } from "@/lib/training-match";
+import { DEFAULT_CRITERIA, outcomeOf, weekTotals, type LinkedRun } from "@/lib/training-match";
 import { cn } from "@/lib/utils";
 import { ApplyPlanDialog } from "./ApplyPlanDialog";
 import { WeekSummary } from "./WeekSummary";
@@ -153,7 +153,8 @@ export function TrainingCalendar({
   const runs = data?.runs ?? [];
   const ftp = data?.ftp ?? 0;
   const since = data?.receivingSince ?? null;
-  const outcome = (e: CalendarEntry) => outcomeOf(e, runs, today, since);
+  const criteria = data?.criteria ?? DEFAULT_CRITERIA;
+  const outcome = (e: CalendarEntry) => outcomeOf(e, runs, today, since, criteria);
   const visible = (d: { date: string }) => d.date >= from && d.date <= to;
   const planWeeks = new Set(
     entries.filter((e) => e.source === "plan" && visible(e)).map((e) => mondayOf(e.date)),
@@ -542,7 +543,7 @@ export function TrainingCalendar({
                       ))}
                   </Day>
                 ))}
-                <WeekSummary totals={weekTotals(monday, entries, runs, today, since)} />
+                <WeekSummary totals={weekTotals(monday, entries, runs, today, since, criteria)} />
               </div>
             ))}
             {!entries.some(visible) && (

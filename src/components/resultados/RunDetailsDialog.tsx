@@ -25,10 +25,11 @@ import {
   runTypeLabel,
   type CompletedRun,
 } from "@/lib/garmin-activities";
-import { RunLinkSection } from "@/components/resultados/RunLinkSection";
+import { RunLinkSection, useRunLink } from "@/components/resultados/RunLinkSection";
 import { CURVES, paceSeconds, type Curve, type RunDetails } from "@/lib/garmin-run-details";
 import { GarminCredit } from "@/components/garmin-credit";
 import { getRunDetails } from "@/lib/training-results.functions";
+import { compareIntensity, type ZoneShare } from "@/lib/training-compare";
 import { paceText } from "@/lib/training-results";
 
 const clock = (seconds: number) => {
@@ -51,6 +52,7 @@ export function RunDetailsDialog({
     queryKey: ["run-details", studentId, run.id],
     queryFn: () => getRunDetails({ data: { studentId, runId: run.id } }),
   });
+  const planned = useRunLink(studentId, run.id).data?.linked?.zones ?? null;
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-h-[90dvh] max-w-3xl overflow-y-auto">
@@ -86,7 +88,7 @@ export function RunDetailsDialog({
         ) : (
           <div className="min-w-0 space-y-6">
             <Extras extras={data.extras} moving={data.details?.movingSeconds ?? null} />
-            {data.zones.length > 0 && <Zones zones={data.zones} />}
+            {data.zones.length > 0 && <Zones zones={data.zones} planned={planned} />}
             {data.details ? (
               <>
                 {!!data.details.splits?.length && (
@@ -150,27 +152,65 @@ function Extras({ extras: e, moving }: { extras: Loaded["extras"]; moving: numbe
   );
 }
 
-function Zones({ zones }: { zones: Loaded["zones"] }) {
-  const max = Math.max(...zones.map((z) => z.percent), 1);
+const INTENSITY_VERDICT = {
+  on: "Intensidade como prevista",
+  harder: "Mais forte que o previsto",
+  easier: "Mais leve que o previsto",
+};
+
+function Zones({ zones, planned }: { zones: Loaded["zones"]; planned: ZoneShare[] | null }) {
+  const plannedOf = (id: string) => planned?.find((z) => z.id === id) ?? null;
+  const max = Math.max(...zones.map((z) => z.percent), ...(planned ?? []).map((z) => z.percent), 1);
+  const intensity = compareIntensity(planned, zones);
+  const bar = (percent: number, color: string) => (
+    <span
+      className={`block min-w-0.5 rounded-r ${planned ? "h-2.5" : "h-4"} ${color}`}
+      style={{ width: `${(percent / max) * 100}%` }}
+    />
+  );
   return (
     <Section title="Tempo em cada zona de ritmo" note="Pelas zonas da última avaliação.">
-      <ul className="space-y-1.5 text-sm">
-        {zones.map((z) => (
-          <li key={z.id} className="grid grid-cols-[2rem_1fr_7rem] items-center gap-2">
-            <span className="font-medium">{z.id}</span>
-            <span aria-hidden>
-              {z.seconds > 0 && (
-                <span
-                  className="block h-4 min-w-0.5 rounded-r bg-primary"
-                  style={{ width: `${(z.percent / max) * 100}%` }}
-                />
-              )}
-            </span>
-            <span className="text-right tabular-nums text-muted-foreground">
-              {z.percent}% · {clock(z.seconds)}
-            </span>
-          </li>
-        ))}
+      {intensity && (
+        <p className="text-sm">
+          <strong>{INTENSITY_VERDICT[intensity.verdict]}.</strong> Em Z1 e Z2: {intensity.doneEasy}%
+          do tempo, com {intensity.plannedEasy}% previstos.
+        </p>
+      )}
+      {planned && (
+        <p className="flex gap-4 text-xs text-muted-foreground" aria-hidden>
+          <span className="flex items-center gap-1.5">
+            <span className="size-2.5 rounded-sm bg-muted-foreground/50" /> Previsto
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="size-2.5 rounded-sm bg-primary" /> Realizado
+          </span>
+        </p>
+      )}
+      <ul className="space-y-2 text-sm">
+        {zones.map((z) => {
+          const p = plannedOf(z.id);
+          return (
+            <li key={z.id} className="grid grid-cols-[2rem_1fr_7rem] items-center gap-2">
+              <span className="font-medium">{z.id}</span>
+              <span aria-hidden className="space-y-0.5">
+                {!!p?.seconds && bar(p.percent, "bg-muted-foreground/50")}
+                {z.seconds > 0 && bar(z.percent, "bg-primary")}
+              </span>
+              <span className="text-right text-xs tabular-nums text-muted-foreground">
+                {p && (
+                  <span className="block">
+                    <span className="sr-only">Previsto: </span>
+                    {p.percent}% · {clock(p.seconds)}
+                  </span>
+                )}
+                <span className="block text-foreground">
+                  <span className="sr-only">Realizado: </span>
+                  {z.percent}% · {clock(z.seconds)}
+                </span>
+              </span>
+            </li>
+          );
+        })}
       </ul>
     </Section>
   );

@@ -1,7 +1,6 @@
 // Run with: node --test tests/unit
 // Fase 1 da integração Garmin. Somente dados sintéticos; nenhuma rede ou banco.
 import { test } from "node:test";
-import { ageGroup } from "../../src/lib/age.ts";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import {
@@ -13,7 +12,7 @@ import {
   needsGarminReencryption,
   randomGarminToken,
 } from "../../src/lib/garmin-crypto.server.ts";
-import { allowedGarminPurposes } from "../../src/lib/garmin-consent.ts";
+import { allowedGarminPurposes, garminConsentSigner } from "../../src/lib/garmin-consent.ts";
 import { GARMIN_REDIRECT_URI } from "../../src/lib/garmin-feature.ts";
 import { createGarminMock } from "../support/garmin-mock.ts";
 
@@ -103,11 +102,11 @@ test("consent: needs an active connection, Garmin permission AND 8020Pace consen
   assert.deepEqual(allowedGarminPurposes({ ...base, consents: [] }), []);
 });
 
-test("age: 18 is counted by the day and an unknown age is never treated as adult", () => {
-  assert.equal(ageGroup("2008-12-21", "2026-12-21"), "adult"); // faz 18 hoje
-  assert.equal(ageGroup("2008-12-22", "2026-12-21"), "minor"); // amanhã
+test("consent: minors need a guardian and an unknown age is never treated as adult", () => {
+  assert.equal(garminConsentSigner("2008-12-21", "2026-12-21"), "athlete"); // faz 18 hoje
+  assert.equal(garminConsentSigner("2008-12-22", "2026-12-21"), "guardian"); // amanhã
   for (const bad of [null, "", "21/12/2000", "2000-02-31", "2030-01-01"])
-    assert.equal(ageGroup(bad, "2026-12-21"), "unknown");
+    assert.equal(garminConsentSigner(bad, "2026-12-21"), "unknown");
 });
 
 test("mock: full synthetic OAuth journey, refresh rotation and disconnect", async () => {

@@ -6,7 +6,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { BrandLogo } from "@/components/brand-logo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { errorText } from "@/lib/error-text";
@@ -28,7 +27,6 @@ function StudentInvitePage() {
   const [hasAccount, setHasAccount] = useState(false);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [adult, setAdult] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -44,7 +42,6 @@ function StudentInvitePage() {
   async function onSubmit(ev: FormEvent) {
     ev.preventDefault();
     if (!invite) return;
-    if (!adult) return void toast.error("O acesso ao app é só para maiores de 18 anos.");
     if (!hasAccount && password !== confirm) return void toast.error("As senhas não conferem.");
     setSubmitting(true);
     try {
@@ -153,16 +150,6 @@ function StudentInvitePage() {
                   />
                 </div>
               )}
-              <div className="flex items-start gap-3">
-                <Checkbox
-                  id="adult"
-                  checked={adult}
-                  onCheckedChange={(on) => setAdult(on === true)}
-                />
-                <Label htmlFor="adult" className="leading-snug">
-                  Tenho 18 anos ou mais.
-                </Label>
-              </div>
               <Button type="submit" className="w-full" disabled={submitting}>
                 {submitting
                   ? "Aguarde…"

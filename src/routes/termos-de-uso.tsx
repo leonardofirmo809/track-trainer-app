@@ -18,7 +18,7 @@ function TermosDeUso() {
         </div>
 
         <h1 className="text-2xl font-bold mb-2">Termos de Uso</h1>
-        <p className="text-sm text-muted-foreground mb-8">Última atualização: dezembro de 2026</p>
+        <p className="text-sm text-muted-foreground mb-8">Última atualização: julho de 2025</p>
 
         <div className="space-y-6 text-foreground">
           <section>
@@ -40,9 +40,8 @@ function TermosDeUso() {
           <section>
             <h2 className="text-lg font-semibold mb-2">3. Elegibilidade</h2>
             <p className="text-muted-foreground leading-relaxed">
-              As contas do 8020Pace são só para maiores de 18 anos. Atletas menores de idade podem
-              ser cadastrados por seu treinador ou assessoria, com autorização do responsável
-              legal, sem ter conta própria.
+              O serviço é destinado a maiores de 18 anos ou a menores de 18 anos mediante
+              autorização e supervisão de um responsável legal.
             </p>
           </section>
 

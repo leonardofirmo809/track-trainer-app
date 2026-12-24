@@ -1,10 +1,13 @@
 import { createServerFn } from "@tanstack/react-start";
 import { setCookie } from "@tanstack/react-start/server";
 import { z } from "zod";
-import { ADULTS_ONLY_GARMIN, ageGroup, todayInBrazil } from "@/lib/age";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
-import { GARMIN_OFFERED_PURPOSES, allowedGarminPurposes } from "@/lib/garmin-consent";
+import {
+  GARMIN_OFFERED_PURPOSES,
+  allowedGarminPurposes,
+  garminConsentSigner,
+} from "@/lib/garmin-consent";
 import {
   GARMIN_BROWSER_COOKIE,
   GARMIN_CALLBACK_PATH,
@@ -36,6 +39,9 @@ import {
 // As tabelas garmin_* ainda não estão nos tipos gerados do Supabase.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabaseAdmin as any;
+
+const todayInBrazil = () =>
+  new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 
 async function getOwnStudent(userId: string) {
   const { data, error } = await supabaseAdmin
@@ -99,20 +105,20 @@ export const getGarminStatus = createServerFn({ method: "GET" })
     if (connection.error || consents.error)
       throw new Response("Erro ao verificar a conexão com a Garmin.", { status: 500 });
 
-    const age = ageGroup(student.birth_date, todayInBrazil());
+    const signer = garminConsentSigner(student.birth_date, todayInBrazil());
     const row = connection.data;
     if (!live)
       return {
         available: true as const,
         connected: false as const,
-        age,
+        signer,
         // Encerrada sem o atleta pedir por aqui: a tela explica o que houve.
         endedByGarmin: !!row && row.disconnect_reason !== "athlete",
       };
     return {
       available: true as const,
       connected: true as const,
-      age,
+      signer,
       company: await getCompanyPermissions(userId, student.company_id),
       connectedAt: row.connected_at as string,
       state: (row.disconnect_requested_at ? "leaving" : row.status) as
@@ -145,6 +151,7 @@ const startSchema = z.object({
     .refine((p) => !p.includes("activity_details") || p.includes("activities")),
   accepted: z.literal(true),
   birthDate: z.string().max(10).optional(),
+  guardianName: z.string().trim().max(120).optional(),
 });
 
 export const startGarminConnection = createServerFn({ method: "POST" })
@@ -160,10 +167,12 @@ export const startGarminConnection = createServerFn({ method: "POST" })
 
     // A data já cadastrada prevalece: o atleta não a troca por aqui.
     const birthDate = student.birth_date ?? data.birthDate ?? null;
-    const age = ageGroup(birthDate, todayInBrazil());
-    if (age === "unknown")
+    const signer = garminConsentSigner(birthDate, todayInBrazil());
+    if (signer === "unknown")
       throw new Response("Informe uma data de nascimento válida.", { status: 400 });
-    if (age === "minor") throw new Response(ADULTS_ONLY_GARMIN, { status: 403 });
+    const guardianName = signer === "guardian" ? data.guardianName || null : null;
+    if (signer === "guardian" && !guardianName)
+      throw new Response("Informe o nome do responsável legal.", { status: 400 });
 
     const { data: current, error: currentError } = await db
       .from("garmin_connections")
@@ -187,7 +196,7 @@ export const startGarminConnection = createServerFn({ method: "POST" })
       await replaceGarminConsents(db, {
         userId,
         purposes: [...new Set(data.purposes)],
-        guardianName: null,
+        guardianName,
       });
       const store = createGarminStore(db);
       for (const purpose of new Set(data.purposes))
@@ -212,21 +221,25 @@ export const startGarminConnection = createServerFn({ method: "POST" })
 
 export const allowRunDetails = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((input: unknown) => startSchema.pick({ accepted: true }).parse(input))
-  .handler(async ({ context }) => {
+  .inputValidator((input: unknown) =>
+    startSchema.pick({ accepted: true, guardianName: true }).parse(input),
+  )
+  .handler(async ({ data, context }) => {
     const { userId } = context;
     if (!isGarminEnabledFor(userId, process.env.GARMIN_TEST_USER_IDS))
       throw new Response(GARMIN_UNAVAILABLE_MESSAGE, { status: 403 });
     const student = await getOwnStudent(userId);
-    const age = ageGroup(student?.birth_date ?? null, todayInBrazil());
-    if (age === "unknown")
+    const signer = garminConsentSigner(student?.birth_date ?? null, todayInBrazil());
+    if (signer === "unknown")
       throw new Response("Falta a data de nascimento no seu cadastro.", { status: 400 });
-    if (age === "minor") throw new Response(ADULTS_ONLY_GARMIN, { status: 403 });
+    const guardianName = signer === "guardian" ? data.guardianName || null : null;
+    if (signer === "guardian" && !guardianName)
+      throw new Response("Informe o nome do responsável legal.", { status: 400 });
     try {
       const store = createGarminStore(db);
       if (!(await isGarminSyncAllowed(store, userId, "activities")))
         throw new Response("Autorize receber suas atividades primeiro.", { status: 409 });
-      if (await grantRunDetails(db, userId, null))
+      if (await grantRunDetails(db, userId, guardianName))
         await store.audit({
           userId,
           event: "consent_granted",

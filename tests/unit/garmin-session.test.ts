@@ -25,6 +25,7 @@ import {
   isGarminWebhookKey,
 } from "../../src/lib/garmin-webhook.server.ts";
 import type { GarminRun } from "../../src/lib/garmin-activities.ts";
+import type { RunDetails } from "../../src/lib/garmin-run-details.ts";
 import { createGarminMemoryStore } from "../support/garmin-memory-store.ts";
 import { createGarminMock } from "../support/garmin-mock.ts";
 
@@ -45,6 +46,7 @@ async function setup() {
   const calls: string[] = [];
   const control: { fail?: Fail; saveFails?: boolean } = {};
   const saved: { userId: string; run: GarminRun }[] = [];
+  const savedDetails: { userId: string; startedAt: string; details: RunDetails }[] = [];
   const deps = {
     config: await loadGarminConfig(env),
     store: memory.store,
@@ -52,6 +54,14 @@ async function setup() {
       async save(userId: string, run: GarminRun) {
         if (control.saveFails) throw new Error("banco fora do ar");
         saved.push({ userId, run });
+        return true;
+      },
+      async saveExtras() {
+        return true;
+      },
+      async saveDetails(userId: string, startedAt: string, details: RunDetails) {
+        if (control.saveFails) throw new Error("banco fora do ar");
+        savedDetails.push({ userId, startedAt, details });
         return true;
       },
     },
@@ -88,6 +98,7 @@ async function setup() {
     ...memory,
     garmin,
     saved,
+    savedDetails,
     deps,
     calls,
     control,
@@ -350,6 +361,33 @@ test("webhook activities stores runs only for connected athletes who consented",
   t.control.saveFails = false;
   assert.equal((await send(body)).status, 200);
   assert.equal(t.saved.length, 1, "suspenso não recebe");
+});
+
+test("webhook activity-details needs its own consent", async () => {
+  const t = await setup();
+  await t.connect("a");
+  await t.connect("b");
+  t.consents.set("a", new Set(["activities", "activity_details"]));
+  const start = 1_790_000_000;
+  const entry = (userId: string) => ({
+    userId,
+    summaryId: "1-detail",
+    activityId: 1,
+    summary: { activityType: "RUNNING", startTimeInSeconds: start, durationInSeconds: 60 },
+    samples: [0, 30, 60].map((s) => ({ startTimeInSeconds: start + s, heartRate: 120 })),
+    laps: [],
+  });
+  const send = (body: unknown) =>
+    handleGarminWebhook("activity-details", post(body), async () => t.deps);
+  const body = { activityDetails: [entry("garmin-a"), entry("garmin-b"), entry("garmin-x")] };
+  assert.equal((await send(body)).status, 200);
+  assert.deepEqual(
+    t.savedDetails.map((d) => [d.userId, d.startedAt]),
+    [["a", new Date(start * 1000).toISOString()]],
+  );
+  assert.equal((await send({ activityDetails: [{ userId: "garmin-a" }] })).status, 400);
+  t.control.saveFails = true;
+  assert.equal((await send(body)).status, 503);
 });
 
 test("webhook rejects bad input before touching the database", async () => {

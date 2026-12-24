@@ -15,6 +15,14 @@ export const activity = {
   startTimeOffsetInSeconds: -25200,
   averageHeartRateInBeatsPerMinute: 144,
   distanceInMeters: 1976.83,
+  maxHeartRateInBeatsPerMinute: 159,
+  maxSpeedInMetersPerSecond: 4.152,
+  averageRunCadenceInStepsPerMinute: 84.0,
+  totalElevationGainInMeters: 0,
+  steps: -1,
+  activeKilocalories: 367,
+  deviceName: "forerunner935",
+  activityName: "Cidade Corrida",
   startingLatitudeInDegree: 51.05,
 };
 
@@ -33,6 +41,17 @@ test("runs are found under any envelope, without location", () => {
         distanceMeters: 1976.83,
         avgHeartRate: 144,
         manual: false,
+        extras: {
+          maxHeartRate: 159,
+          maxSpeed: 4.152,
+          avgCadence: 84,
+          maxCadence: null,
+          elevationGain: 0,
+          elevationLoss: null,
+          calories: 367,
+          steps: null,
+          device: "forerunner935",
+        },
       },
     ]);
   }

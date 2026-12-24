@@ -1,6 +1,8 @@
-// Webhooks da Garmin: Deregistrations, User Permissions Change e Activities.
+// Webhooks da Garmin: Deregistrations, User Permissions Change, Activities e
+// Activity Details.
 // "activities" espera os dados dentro do aviso (Push) e serve também para as
 // atividades manuais, que têm os mesmos campos (garmin-activities.ts).
+// "activity-details" traz voltas e amostras (garmin-run-details.ts), também em Push.
 //
 // O guia público garante apenas que toda notificação traz o User ID; o corpo
 // exato não está nele. Então só o campo "userId" é lido, em qualquer nível, e
@@ -15,17 +17,27 @@ import {
   type GarminSessionDeps,
 } from "./garmin-session.server.ts";
 import { collectGarminRuns, type GarminRun } from "./garmin-activities.ts";
+import { collectGarminRunDetails, type RunDetails } from "./garmin-run-details.ts";
 import { hashGarminToken } from "./garmin-crypto.server.ts";
 
 const MAX_BODY = 1_000_000;
+/** Uma amostra por segundo: horas de corrida passam de 1 MB. A memória do Worker é 128 MB. */
+const MAX_DETAILS_BODY = 12_000_000;
 const MAX_DEPTH = 6;
 
-export type GarminWebhookKind = "deregistrations" | "permissions" | "activities";
+export type GarminWebhookKind =
+  | "deregistrations"
+  | "permissions"
+  | "activities"
+  | "activity-details";
 
 export type GarminWebhookDeps = GarminSessionDeps & {
   activities: {
     /** false se o atleta retirou o consentimento. Repetir só atualiza. */
     save(userId: string, run: GarminRun): Promise<boolean>;
+    /** Estes dois não gravam nada sem o aceite dos detalhes. */
+    saveExtras(userId: string, run: GarminRun): Promise<boolean>;
+    saveDetails(userId: string, startedAt: string, details: RunDetails): Promise<boolean>;
   };
 };
 
@@ -54,11 +66,21 @@ export async function handleGarminWebhook(
   request: Request,
   loadDeps: () => Promise<GarminWebhookDeps>,
 ): Promise<Response> {
-  if (kind !== "deregistrations" && kind !== "permissions" && kind !== "activities")
+  if (
+    kind !== "deregistrations" &&
+    kind !== "permissions" &&
+    kind !== "activities" &&
+    kind !== "activity-details"
+  )
     return reply(404);
-  if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY) return reply(413);
+  const limit = kind === "activity-details" ? MAX_DETAILS_BODY : MAX_BODY;
+  const tooBig = () => {
+    console.error(`[Garmin] webhook ${kind}: corpo maior que ${limit} bytes.`);
+    return reply(413);
+  };
+  if (Number(request.headers.get("content-length") ?? 0) > limit) return tooBig();
   const text = await request.text();
-  if (text.length > MAX_BODY) return reply(413);
+  if (text.length > limit) return tooBig();
   let body: unknown;
   try {
     body = JSON.parse(text);
@@ -66,6 +88,7 @@ export async function handleGarminWebhook(
     return reply(400);
   }
   if (kind === "activities") return receiveRuns(body, loadDeps);
+  if (kind === "activity-details") return receiveDetails(body, loadDeps);
   const ids = collectGarminUserIds(body);
   if (ids.size === 0) {
     console.error(`[Garmin] webhook ${kind}: nenhum userId no corpo.`);
@@ -113,11 +136,42 @@ async function receiveRuns(
     try {
       const userId = await deps.store.findUserByGarminId(garminUserId);
       if (!userId || !(await isGarminSyncAllowed(deps.store, userId, "activities"))) continue;
-      for (const run of own) if (!(await deps.activities.save(userId, run))) break;
+      for (const run of own) {
+        if (!(await deps.activities.save(userId, run))) break;
+        await deps.activities.saveExtras(userId, run);
+      }
     } catch (e) {
       failed++;
       console.error(
         "[Garmin] webhook activities:",
+        e instanceof Error ? e.message : "erro desconhecido",
+      );
+    }
+  }
+  return reply(failed ? 503 : 200);
+}
+
+async function receiveDetails(
+  body: unknown,
+  loadDeps: () => Promise<GarminWebhookDeps>,
+): Promise<Response> {
+  const { found, details } = collectGarminRunDetails(body);
+  if (found === 0) {
+    console.error("[Garmin] webhook activity-details: nenhum detalhe no corpo.");
+    return reply(400);
+  }
+  if (details.length === 0) return reply(200);
+  const deps = await loadDeps();
+  let failed = 0;
+  for (const d of details) {
+    try {
+      const userId = await deps.store.findUserByGarminId(d.garminUserId);
+      if (userId && (await isGarminSyncAllowed(deps.store, userId, "activity_details")))
+        await deps.activities.saveDetails(userId, d.startedAt, d.details);
+    } catch (e) {
+      failed++;
+      console.error(
+        "[Garmin] webhook activity-details:",
         e instanceof Error ? e.message : "erro desconhecido",
       );
     }

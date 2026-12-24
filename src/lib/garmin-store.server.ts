@@ -373,21 +373,54 @@ export function createGarminActivityStore(db: Db): GarminWebhookDeps["activities
       check("gravar corrida", error);
       return data === true;
     },
+    async saveExtras(userId, run) {
+      const { data, error } = await db.rpc("garmin_save_run_extras", {
+        _user: userId,
+        _summary_id: run.summaryId,
+        _extras: run.extras,
+      });
+      check("gravar dados extras da corrida", error);
+      return data === true;
+    },
+    async saveDetails(userId, startedAt, details) {
+      const { data, error } = await db.rpc("garmin_save_run_details", {
+        _user: userId,
+        _started_at: startedAt,
+        _details: details,
+      });
+      check("gravar detalhes da corrida", error);
+      return data === true;
+    },
   };
+}
+
+/** Aceite dos detalhes por quem já está conectado. Aceitar de novo não muda nada. */
+export async function grantRunDetails(db: Db, userId: string, guardianName: string | null) {
+  const { error } = await db.from("garmin_consents").insert({
+    user_id: userId,
+    purpose: "activity_details",
+    document_version: GARMIN_CONSENT_VERSION,
+    granted_by: guardianName ? "guardian" : "athlete",
+    guardian_name: guardianName,
+  });
+  if (error?.code === "23505") return false;
+  check("gravar aceite dos detalhes", error);
+  return true;
 }
 
 /** Autoriza (companyId) ou retira (null) uma permissão dada à assessoria. */
 export async function setGarminCompanyPermission(
   db: Db,
   userId: string,
-  purpose: "data" | "workouts",
+  purpose: "data" | "details" | "workouts",
   companyId: string | null,
 ) {
   const { error } = await db
     .from("garmin_company_authorizations")
     .update({ revoked_at: new Date().toISOString() })
     .eq("user_id", userId)
-    .eq("purpose", purpose)
+    // Deixar de mostrar as corridas também esconde os detalhes.
+    .in("purpose", purpose === "data" ? ["data", "details"] : [purpose])
     .is("revoked_at", null);
   check("retirar autorização da assessoria", error);
   if (!companyId) return;

@@ -16,11 +16,44 @@ export type GarminRun = {
   distanceMeters: number | null;
   avgHeartRate: number | null;
   manual: boolean;
+  /** Só gravados com o aceite de "activity_details". */
+  extras: RunExtras;
+};
+export type RunExtras = {
+  maxHeartRate: number | null;
+  /** Metros por segundo. */
+  maxSpeed: number | null;
+  avgCadence: number | null;
+  maxCadence: number | null;
+  elevationGain: number | null;
+  elevationLoss: number | null;
+  calories: number | null;
+  steps: number | null;
+  device: string | null;
 };
 
 const MAX_DEPTH = 6;
 const isText = (v: unknown): v is string => typeof v === "string" && v !== "";
 const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+
+// O nome da atividade fica de fora de propósito: a Garmin costuma pôr a cidade nele.
+function runExtras(v: Record<string, unknown>): RunExtras {
+  const read = (key: string, max: number, digits = 0) => {
+    const n = v[key];
+    return isNumber(n) && n >= 0 && n <= max ? Number(n.toFixed(digits)) : null;
+  };
+  return {
+    maxHeartRate: read("maxHeartRateInBeatsPerMinute", 299) || null,
+    maxSpeed: read("maxSpeedInMetersPerSecond", 20, 3) || null,
+    avgCadence: read("averageRunCadenceInStepsPerMinute", 400) || null,
+    maxCadence: read("maxRunCadenceInStepsPerMinute", 400) || null,
+    elevationGain: read("totalElevationGainInMeters", 20_000),
+    elevationLoss: read("totalElevationLossInMeters", 20_000),
+    calories: read("activeKilocalories", 50_000) || null,
+    steps: read("steps", 1_000_000) || null,
+    device: isText(v.deviceName) ? v.deviceName.slice(0, 60) : null,
+  };
+}
 
 /** `found` conta atividades de qualquer esporte; `runs` traz só as corridas. */
 export function collectGarminRuns(
@@ -65,6 +98,7 @@ export function collectGarminRuns(
             ? Math.round(v.averageHeartRateInBeatsPerMinute)
             : null,
         manual: v.manual === true,
+        extras: runExtras(v),
       });
     return out;
   }
@@ -79,6 +113,9 @@ export type CompletedRun = {
   distanceMeters: number | null;
   avgHeartRate: number | null;
   manual: boolean;
+  /** Na tela Resultados, quando quem vê pode saber. */
+  startedAt?: string;
+  type?: string;
 };
 export type PlannedRun = {
   type: string;
@@ -149,7 +186,26 @@ export const runDateLabel = (date: string) =>
     timeZone: "UTC",
   });
 
-export function runText(run: Omit<CompletedRun, "id" | "date">): string {
+const TYPE_LABEL: Record<string, string> = {
+  TREADMILL_RUNNING: "Esteira",
+  INDOOR_RUNNING: "Corrida indoor",
+  TRAIL_RUNNING: "Trilha",
+  TRACK_RUNNING: "Pista",
+  STREET_RUNNING: "Rua",
+  VIRTUAL_RUN: "Corrida virtual",
+  ULTRA_RUN: "Ultra",
+};
+export const runTypeLabel = (type: string) => TYPE_LABEL[type.toUpperCase()] ?? "Corrida";
+export const runTimeLabel = (startedAt: string) =>
+  new Date(startedAt).toLocaleTimeString("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "America/Sao_Paulo",
+  });
+
+export function runText(
+  run: Pick<CompletedRun, "durationSeconds" | "distanceMeters" | "avgHeartRate" | "manual">,
+): string {
   const pace = () => {
     const total = Math.round(run.durationSeconds / (run.distanceMeters! / 1000));
     return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}/km`;

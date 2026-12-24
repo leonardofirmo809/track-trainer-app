@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Watch } from "lucide-react";
 import { toast } from "sonner";
 import {
+  allowRunDetails,
   disconnectGarminAccount,
   getGarminStatus,
   revokeGarminPurpose,
@@ -24,6 +25,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { errorText } from "@/lib/error-text";
 import { PRIVACY_POLICY_URL } from "@/lib/legal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -48,7 +50,12 @@ const PURPOSE_TEXT: Record<Offered, { title: string; description: string }> = {
   activities: {
     title: "Receber minhas atividades",
     description:
-      "Tipo, data, duração, distância, ritmo, trajeto (localização) e frequência cardíaca (dado de saúde) dos treinos gravados.",
+      "Tipo, data, horário, duração, distância, ritmo médio e frequência cardíaca média (dado de saúde) dos treinos gravados. O aviso da Garmin traz também a localização, que não guardamos.",
+  },
+  activity_details: {
+    title: "Receber os detalhes das corridas",
+    description:
+      "Voltas e, ao longo da corrida, frequência cardíaca (dado de saúde), ritmo, altitude, cadência e potência. Também frequência cardíaca e ritmo máximos, subida, descida, calorias, passos e modelo do relógio. O trajeto não é guardado.",
   },
   workouts: {
     title: "Enviar treinos para o meu Garmin",
@@ -113,6 +120,7 @@ export function GarminCard({ outcome }: { outcome?: string }) {
               state={status.state}
               active={status.activePurposes}
               company={status.company}
+              signer={status.signer}
             />
           ) : (
             <Button onClick={() => setOpen(true)}>Conectar Garmin</Button>
@@ -138,16 +146,25 @@ function ConnectedPanel({
   state,
   active,
   company,
+  signer,
 }: {
   state: keyof typeof STATE_TEXT;
   active: GarminPurpose[];
   company: Company | null;
+  signer: ReturnType<typeof garminConsentSigner>;
 }) {
   const qc = useQueryClient();
   // "all" = desconectar; uma finalidade = retirar só ela.
   const [confirming, setConfirming] = useState<Offered | "all" | null>(null);
   const [working, setWorking] = useState(false);
-  const leavesAll = confirming === "all" || (active.length === 1 && active[0] === confirming);
+  const [allowing, setAllowing] = useState(false);
+  // Os detalhes dependem das corridas: saem junto.
+  const leavesAll =
+    confirming === "all" ||
+    (confirming !== null &&
+      active.every(
+        (p) => p === confirming || (confirming === "activities" && p === "activity_details"),
+      ));
 
   async function handleConfirm() {
     if (!confirming) return;
@@ -199,6 +216,10 @@ function ConnectedPanel({
                 >
                   Retirar
                 </Button>
+              ) : p === "activity_details" && active.includes("activities") ? (
+                <Button size="sm" variant="outline" onClick={() => setAllowing(true)}>
+                  Autorizar
+                </Button>
               ) : (
                 <span className="text-muted-foreground">Não autorizado</span>
               )}
@@ -212,6 +233,10 @@ function ConnectedPanel({
       {state === "connected" && company && active.includes("activities") && (
         <CoachSwitch company={company} permission="data" />
       )}
+      {state === "connected" && company?.data && active.includes("activity_details") && (
+        <CoachSwitch company={company} permission="details" />
+      )}
+      {allowing && <DetailsDialog signer={signer} onClose={() => setAllowing(false)} />}
       <Button size="sm" variant="outline" disabled={working} onClick={() => setConfirming("all")}>
         {state === "leaving" ? "Tentar de novo agora" : "Desconectar Garmin"}
       </Button>
@@ -225,7 +250,9 @@ function ConnectedPanel({
             <AlertDialogDescription>
               {leavesAll
                 ? "O 8020Pace para de usar seus dados da Garmin e cancela a autorização também na Garmin. Você pode conectar de novo quando quiser."
-                : "O 8020Pace para na hora. Para autorizar de novo, será preciso desconectar e conectar a Garmin."}
+                : confirming === "activity_details"
+                  ? "O 8020Pace para na hora e apaga os detalhes guardados. As corridas continuam."
+                  : "O 8020Pace para na hora. Para autorizar de novo, será preciso desconectar e conectar a Garmin."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="gap-2 sm:gap-0">
@@ -246,7 +273,7 @@ function ConnectedPanel({
   );
 }
 
-type Company = { name: string; workouts: boolean; data: boolean };
+type Company = { name: string; workouts: boolean; data: boolean; details: boolean };
 
 const COACH_TEXT = {
   workouts: {
@@ -258,6 +285,11 @@ const COACH_TEXT = {
     title: "Permitir que minha assessoria veja minhas corridas",
     description:
       "verá data, duração, distância, ritmo e frequência cardíaca média (dado de saúde) das suas corridas. O trajeto não é guardado.",
+  },
+  details: {
+    title: "Permitir que minha assessoria veja os detalhes das corridas",
+    description:
+      "verá também horário e tipo, voltas, frequência cardíaca (dado de saúde), ritmo, altitude, cadência e potência ao longo da corrida, máximos, subida, descida, calorias, passos e modelo do relógio.",
   },
 };
 
@@ -304,6 +336,95 @@ function CoachSwitch({
         disabled={saving}
         onCheckedChange={handleChange}
       />
+    </div>
+  );
+}
+
+/** Para quem já está conectado: aceita só os detalhes, sem voltar à Garmin. */
+function DetailsDialog({
+  signer,
+  onClose,
+}: {
+  signer: ReturnType<typeof garminConsentSigner>;
+  onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const [accepted, setAccepted] = useState(false);
+  const [guardianName, setGuardianName] = useState("");
+  const [sending, setSending] = useState(false);
+  const ready = accepted && (signer !== "guardian" || guardianName.trim() !== "");
+
+  async function handleSubmit(ev: React.FormEvent) {
+    ev.preventDefault();
+    if (!ready) return;
+    setSending(true);
+    try {
+      await allowRunDetails({
+        data: { accepted: true, guardianName: signer === "guardian" ? guardianName : undefined },
+      });
+      await qc.invalidateQueries({ queryKey: ["garmin-status"] });
+      toast.success("Autorizado. Os detalhes aparecem a partir da próxima corrida.");
+      onClose();
+    } catch (e) {
+      toast.error(await errorText(e, "Não foi possível salvar. Tente novamente."));
+      setSending(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>{PURPOSE_TEXT.activity_details.title}</DialogTitle>
+            <DialogDescription>{PURPOSE_TEXT.activity_details.description}</DialogDescription>
+          </DialogHeader>
+          {signer === "guardian" && (
+            <GuardianField value={guardianName} onChange={setGuardianName} />
+          )}
+          <div className="flex items-start gap-3 border-t pt-4">
+            <Checkbox
+              id="garmin-details-accept"
+              checked={accepted}
+              onCheckedChange={(on) => setAccepted(on === true)}
+            />
+            <Label htmlFor="garmin-details-accept" className="leading-snug">
+              {signer === "guardian"
+                ? "Sou o responsável legal pelo atleta e autorizo o 8020Pace a usar estes dados."
+                : "Autorizo o 8020Pace a usar estes dados."}
+            </Label>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            Sua assessoria não vê estes dados sem uma autorização separada. Você pode retirar quando
+            quiser.
+          </p>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button type="button" variant="outline" onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button type="submit" disabled={!ready || sending}>
+              {sending ? "Salvando…" : "Autorizar"}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function GuardianField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor="garmin-guardian">Nome completo do responsável legal</Label>
+      <Input
+        id="garmin-guardian"
+        value={value}
+        maxLength={120}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      <p className="text-xs text-muted-foreground">
+        O atleta tem menos de 18 anos: quem autoriza é o responsável.
+      </p>
     </div>
   );
 }
@@ -377,7 +498,17 @@ function ConsentDialog({
                 id={`garmin-${p}`}
                 checked={purposes.includes(p)}
                 onCheckedChange={(on) =>
-                  setPurposes((old) => (on === true ? [...old, p] : old.filter((x) => x !== p)))
+                  setPurposes((old) => {
+                    // Detalhes só existem com as corridas: marcam e desmarcam juntos.
+                    const linked: Offered[] =
+                      on === true && p === "activity_details"
+                        ? ["activities", p]
+                        : on !== true && p === "activities"
+                          ? [p, "activity_details"]
+                          : [p];
+                    const rest = old.filter((x) => !linked.includes(x));
+                    return on === true ? [...rest, ...linked] : rest;
+                  })
                 }
               />
               <div className="space-y-1">
@@ -401,18 +532,7 @@ function ConsentDialog({
           )}
 
           {signer === "guardian" && (
-            <div className="space-y-1.5">
-              <Label htmlFor="garmin-guardian">Nome completo do responsável legal</Label>
-              <Input
-                id="garmin-guardian"
-                value={guardianName}
-                maxLength={120}
-                onChange={(e) => setGuardianName(e.target.value)}
-              />
-              <p className="text-xs text-muted-foreground">
-                O atleta tem menos de 18 anos: quem autoriza é o responsável.
-              </p>
-            </div>
+            <GuardianField value={guardianName} onChange={setGuardianName} />
           )}
 
           <div className="flex items-start gap-3 border-t pt-4">

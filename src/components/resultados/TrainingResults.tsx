@@ -1,11 +1,20 @@
+import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, CircleDashed, CircleHelp, Clock, Footprints } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { runDateLabel, runKm, runText } from "@/lib/garmin-activities";
+import {
+  runDateLabel,
+  runKm,
+  runText,
+  runTimeLabel,
+  runTypeLabel,
+  type CompletedRun,
+} from "@/lib/garmin-activities";
 import { addDays } from "@/lib/plan-moves";
+import { RunDetailsDialog } from "@/components/resultados/RunDetailsDialog";
 import { getTrainingResults } from "@/lib/training-results.functions";
 import {
   hoursText,
@@ -40,6 +49,7 @@ const plannedText = (p: PlannedWorkout) =>
     .join(" · ");
 
 export function TrainingResults({ studentId }: { studentId: string }) {
+  const [open, setOpen] = useState<CompletedRun | null>(null);
   const { data, isError, isPending } = useQuery({
     queryKey: ["training-results", studentId],
     queryFn: () => getTrainingResults({ data: { studentId } }),
@@ -76,10 +86,11 @@ export function TrainingResults({ studentId }: { studentId: string }) {
             </div>
           </section>
           {data.weeks.map((week, i) => (
-            <WeekCard key={week.monday} week={week} current={i === 0} />
+            <WeekCard key={week.monday} week={week} current={i === 0} onOpen={setOpen} />
           ))}
         </>
       )}
+      {open && <RunDetailsDialog studentId={studentId} run={open} onClose={() => setOpen(null)} />}
     </div>
   );
 }
@@ -114,7 +125,15 @@ function Total({ label, value }: { label: string; value: string }) {
   );
 }
 
-function WeekCard({ week, current }: { week: ResultWeek; current: boolean }) {
+function WeekCard({
+  week,
+  current,
+  onOpen,
+}: {
+  week: ResultWeek;
+  current: boolean;
+  onOpen: (run: CompletedRun) => void;
+}) {
   const range = `${dayMonth(week.monday)} a ${dayMonth(addDays(week.monday, 6))}`;
   return (
     <Card>
@@ -146,7 +165,7 @@ function WeekCard({ week, current }: { week: ResultWeek; current: boolean }) {
       <CardContent>
         <ul className="divide-y">
           {week.days.map((day) => (
-            <DayRow key={day.date} day={day} />
+            <DayRow key={day.date} day={day} onOpen={onOpen} />
           ))}
         </ul>
       </CardContent>
@@ -154,7 +173,7 @@ function WeekCard({ week, current }: { week: ResultWeek; current: boolean }) {
   );
 }
 
-function DayRow({ day }: { day: ResultDay }) {
+function DayRow({ day, onOpen }: { day: ResultDay; onOpen: (run: CompletedRun) => void }) {
   const { label, icon: Icon, cls } = STATUS[day.status];
   return (
     <li className="grid gap-x-4 gap-y-1 py-3 text-sm sm:grid-cols-[9rem_1fr_1fr]">
@@ -176,9 +195,23 @@ function DayRow({ day }: { day: ResultDay }) {
       <div>
         <p className="text-xs text-muted-foreground">Realizado</p>
         {day.runs.map((run) => (
-          <p key={run.id} className="font-medium">
-            {runText(run)}
-          </p>
+          <div key={run.id}>
+            <p className="font-medium">{runText(run)}</p>
+            <p className="text-xs text-muted-foreground">
+              {run.startedAt && run.type && (
+                <>
+                  {runTypeLabel(run.type)} às {runTimeLabel(run.startedAt)} ·{" "}
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => onOpen(run)}
+                className="py-1 font-medium text-primary underline-offset-2 hover:underline"
+              >
+                Ver detalhes
+              </button>
+            </p>
+          </div>
         ))}
         {day.runs.length === 0 && (
           <p className="text-muted-foreground">

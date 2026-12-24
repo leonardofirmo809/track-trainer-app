@@ -30,6 +30,7 @@ import { sendGarminWorkoutOnce, type GarminSendStatus } from "@/lib/garmin-worko
 import {
   createGarminSendStore,
   createGarminStore,
+  grantRunDetails,
   replaceGarminConsents,
   revokeGarminConsent,
   setGarminCompanyPermission,
@@ -72,6 +73,7 @@ async function getCompanyPermissions(userId: string, companyId: string | null) {
         name: company.data.name,
         workouts: allowed.includes("workouts"),
         data: allowed.includes("data"),
+        details: allowed.includes("details"),
       }
     : null;
 }
@@ -116,6 +118,7 @@ export const getGarminStatus = createServerFn({ method: "GET" })
     return {
       available: true as const,
       connected: true as const,
+      signer,
       company: await getCompanyPermissions(userId, student.company_id),
       connectedAt: row.connected_at as string,
       state: (row.disconnect_requested_at ? "leaving" : row.status) as
@@ -142,7 +145,10 @@ export const getGarminStatus = createServerFn({ method: "GET" })
 // Registra o consentimento e devolve a URL de autorização da Garmin.
 
 const startSchema = z.object({
-  purposes: z.array(z.enum(GARMIN_OFFERED_PURPOSES)).min(1),
+  purposes: z
+    .array(z.enum(GARMIN_OFFERED_PURPOSES))
+    .min(1)
+    .refine((p) => !p.includes("activity_details") || p.includes("activities")),
   accepted: z.literal(true),
   birthDate: z.string().max(10).optional(),
   guardianName: z.string().trim().max(120).optional(),
@@ -210,6 +216,44 @@ export const startGarminConnection = createServerFn({ method: "POST" })
     }
   });
 
+// ── allowRunDetails ───────────────────────────────────────────────────────────
+// Quem já está conectado passa a compartilhar os detalhes, sem reconectar.
+
+export const allowRunDetails = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) =>
+    startSchema.pick({ accepted: true, guardianName: true }).parse(input),
+  )
+  .handler(async ({ data, context }) => {
+    const { userId } = context;
+    if (!isGarminEnabledFor(userId, process.env.GARMIN_TEST_USER_IDS))
+      throw new Response(GARMIN_UNAVAILABLE_MESSAGE, { status: 403 });
+    const student = await getOwnStudent(userId);
+    const signer = garminConsentSigner(student?.birth_date ?? null, todayInBrazil());
+    if (signer === "unknown")
+      throw new Response("Falta a data de nascimento no seu cadastro.", { status: 400 });
+    const guardianName = signer === "guardian" ? data.guardianName || null : null;
+    if (signer === "guardian" && !guardianName)
+      throw new Response("Informe o nome do responsável legal.", { status: 400 });
+    try {
+      const store = createGarminStore(db);
+      if (!(await isGarminSyncAllowed(store, userId, "activities")))
+        throw new Response("Autorize receber suas atividades primeiro.", { status: 409 });
+      if (await grantRunDetails(db, userId, guardianName))
+        await store.audit({
+          userId,
+          event: "consent_granted",
+          source: "athlete",
+          purpose: "activity_details",
+        });
+      return { ok: true as const };
+    } catch (e) {
+      if (e instanceof Response) throw e;
+      console.error("[Garmin] detalhes:", e instanceof Error ? e.message : "erro desconhecido");
+      throw new Response("Não foi possível salvar. Tente novamente.", { status: 503 });
+    }
+  });
+
 // ── disconnectGarminAccount ───────────────────────────────────────────────────
 // Sem checar a chave geral: sair precisa funcionar sempre.
 
@@ -257,19 +301,23 @@ export const revokeGarminPurpose = createServerFn({ method: "POST" })
 
 // ── setCoachPermission ────────────────────────────────────────────────────────
 // O atleta permite que a assessoria atual envie treinos ("workouts") ou veja as
-// corridas ("data"). Uma não libera a outra.
+// corridas ("data") e os detalhes delas ("details"). Uma não libera a outra.
 
 export const setCoachPermission = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) =>
-    z.object({ permission: z.enum(["workouts", "data"]), allowed: z.boolean() }).parse(input),
+    z
+      .object({ permission: z.enum(["workouts", "data", "details"]), allowed: z.boolean() })
+      .parse(input),
   )
   .handler(async ({ data, context }) => {
     const { userId } = context;
     const student = await getOwnStudent(userId);
     if (data.allowed && !student?.company_id)
       throw new Response("Você não está vinculado a uma assessoria.", { status: 400 });
-    const purpose = data.permission === "data" ? "activities" : "workouts";
+    const purpose = (
+      { data: "activities", details: "activity_details", workouts: "workouts" } as const
+    )[data.permission];
     try {
       if (data.allowed && !(await isGarminSyncAllowed(createGarminStore(db), userId, purpose)))
         throw new Response("Conecte a Garmin com esta autorização marcada primeiro.", {

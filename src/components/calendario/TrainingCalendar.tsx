@@ -17,6 +17,7 @@ import {
 import { BookOpen, CalendarPlus, ChevronLeft, ChevronRight, Footprints, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { WorkoutEditorDialog } from "@/components/planilha/PlanilhaCustomizerSheet";
+import { GarminCredit } from "@/components/garmin-credit";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -292,7 +293,7 @@ export function TrainingCalendar({
             {manual ? "Desmarcar como feito" : "Marcar como feito"}
           </DropdownMenuItem>
         )}
-        {garmin && garmin !== "sent" && entry.date >= today && (
+        {garmin && garmin !== "sent" && garmin !== "plan" && entry.date >= today && (
           <DropdownMenuItem
             onClick={() =>
               garmin === "unconfirmed"
@@ -404,6 +405,10 @@ export function TrainingCalendar({
             )}
           </div>
         </div>
+
+        {runs.length > 0 && (
+          <GarminCredit label="Corridas feitas: dados de" devices={runs.map((r) => r.device)} />
+        )}
 
         {query.isError ? (
           <p role="alert" className="rounded-md border p-4 text-sm text-destructive">

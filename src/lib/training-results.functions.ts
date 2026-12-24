@@ -96,7 +96,7 @@ async function receivedRuns(athleteId: string | null, viewer: string, since: str
     db
       .from("garmin_activities")
       .select(
-        "summary_id, activity_type, started_at, local_date, duration_seconds, distance_meters, avg_heart_rate, is_manual",
+        "summary_id, activity_type, started_at, local_date, duration_seconds, distance_meters, avg_heart_rate, is_manual, device_name",
       )
       .eq("user_id", athleteId)
       .gte("local_date", since)
@@ -115,7 +115,7 @@ async function receivedRuns(athleteId: string | null, viewer: string, since: str
         distanceMeters: r.distance_meters === null ? null : Number(r.distance_meters),
         avgHeartRate: r.avg_heart_rate,
         manual: r.is_manual,
-        ...(full ? { startedAt: r.started_at, type: r.activity_type } : {}),
+        ...(full ? { startedAt: r.started_at, type: r.activity_type, device: r.device_name } : {}),
       }),
     ),
   };
@@ -187,7 +187,7 @@ export const getRunDetails = createServerFn({ method: "GET" })
     const { data: run, error } = await db
       .from("garmin_activities")
       .select(
-        "started_at, max_heart_rate, max_speed, avg_cadence, max_cadence, elevation_gain, elevation_loss, calories, steps, device_name",
+        "started_at, max_heart_rate, max_speed, avg_cadence, max_cadence, elevation_gain, elevation_loss, calories, steps",
       )
       .eq("user_id", student.user_id)
       .eq("summary_id", data.runId)
@@ -206,7 +206,7 @@ export const getRunDetails = createServerFn({ method: "GET" })
     if (saved.error) throw fail("Erro ao carregar os detalhes.");
     const details = (saved.data?.details ?? null) as RunDetails | null;
     const number = (v: unknown) => (v === null ? null : Number(v));
-    const extras: RunExtras = {
+    const extras: Omit<RunExtras, "device"> = {
       maxHeartRate: run.max_heart_rate,
       maxSpeed: number(run.max_speed),
       avgCadence: number(run.avg_cadence),
@@ -215,7 +215,6 @@ export const getRunDetails = createServerFn({ method: "GET" })
       elevationLoss: number(run.elevation_loss),
       calories: run.calories,
       steps: run.steps,
-      device: run.device_name,
     };
     return {
       state: "ready" as const,

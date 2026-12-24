@@ -41,9 +41,16 @@ const migrations = [
   ["garmin_activities", "20261223150000_garmin_activities.sql"],
   ["student_invites", "20261223180000_student_invites.sql"],
   ["garmin_run_details", "20261224180000_garmin_run_details.sql"],
+  [
+    "garmin_recent_runs",
+    "20261224210000_garmin_recent_runs_device.sql",
+    "EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'garmin_recent_runs' AND 'device_name' = ANY (proargnames))",
+  ],
 ];
 const probe = psql(
-  migrations.map(([t]) => `SELECT to_regclass('public.${t}') IS NOT NULL;`).join("\n"),
+  migrations
+    .map(([t, , exists]) => `SELECT ${exists ?? `to_regclass('public.${t}') IS NOT NULL`};`)
+    .join("\n"),
 );
 if (probe.status !== 0) {
   console.error("Supabase local indisponível. Rode `npx supabase start`.\n" + probe.stderr);
@@ -58,10 +65,22 @@ const run = psql(
       applied[i] === "t" ? "" : read(`supabase/migrations/${file}`),
     ),
     read("supabase/tests/garmin_phase1.sql").replace(/^SELECT pg_temp\.ok\(true, 'FIM'\);$/m, ""),
-    read("supabase/tests/garmin_lifecycle.sql").replace(/^SELECT pg_temp\.ok\(true, 'FIM'\);$/m, ""),
-    read("supabase/tests/garmin_coach_sending.sql").replace(/^SELECT pg_temp\.ok\(true, 'FIM'\);$/m, ""),
-    read("supabase/tests/garmin_activities.sql").replace(/^SELECT pg_temp\.ok\(true, 'FIM'\);$/m, ""),
-    read("supabase/tests/garmin_run_details.sql").replace(/^SELECT pg_temp\.ok\(true, 'FIM'\);$/m, ""),
+    read("supabase/tests/garmin_lifecycle.sql").replace(
+      /^SELECT pg_temp\.ok\(true, 'FIM'\);$/m,
+      "",
+    ),
+    read("supabase/tests/garmin_coach_sending.sql").replace(
+      /^SELECT pg_temp\.ok\(true, 'FIM'\);$/m,
+      "",
+    ),
+    read("supabase/tests/garmin_activities.sql").replace(
+      /^SELECT pg_temp\.ok\(true, 'FIM'\);$/m,
+      "",
+    ),
+    read("supabase/tests/garmin_run_details.sql").replace(
+      /^SELECT pg_temp\.ok\(true, 'FIM'\);$/m,
+      "",
+    ),
     read("supabase/tests/student_invites.sql"),
     "ROLLBACK;",
   ].join("\n"),

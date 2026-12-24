@@ -90,7 +90,7 @@ export function GarminCard({ outcome }: { outcome?: string }) {
         <CardHeader>
           <div className="flex items-center gap-2">
             <Watch className="size-4 text-muted-foreground" />
-            <CardTitle className="text-base">Garmin Connect</CardTitle>
+            <CardTitle className="text-base">Garmin Connect™</CardTitle>
             {status.connected && status.state === "connected" && (
               <Badge variant="outline" className="text-xs border-emerald-500 text-emerald-600">
                 <CheckCircle2 className="size-3 mr-1" />
@@ -123,7 +123,7 @@ export function GarminCard({ outcome }: { outcome?: string }) {
               signer={status.signer}
             />
           ) : (
-            <Button onClick={() => setOpen(true)}>Conectar Garmin</Button>
+            <Button onClick={() => setOpen(true)}>Conectar ao Garmin Connect</Button>
           )}
         </CardContent>
         {!status.connected && (
@@ -238,14 +238,14 @@ function ConnectedPanel({
       )}
       {allowing && <DetailsDialog signer={signer} onClose={() => setAllowing(false)} />}
       <Button size="sm" variant="outline" disabled={working} onClick={() => setConfirming("all")}>
-        {state === "leaving" ? "Tentar de novo agora" : "Desconectar Garmin"}
+        {state === "leaving" ? "Tentar de novo agora" : "Desconectar o Garmin Connect"}
       </Button>
 
       <AlertDialog open={confirming !== null} onOpenChange={(o) => !o && setConfirming(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {leavesAll ? "Desconectar a Garmin?" : "Retirar esta autorização?"}
+              {leavesAll ? "Desconectar o Garmin Connect?" : "Retirar esta autorização?"}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {leavesAll
@@ -486,7 +486,7 @@ function ConsentDialog({
       <DialogContent>
         <form onSubmit={handleSubmit} className="space-y-4">
           <DialogHeader>
-            <DialogTitle>Conectar Garmin</DialogTitle>
+            <DialogTitle>Conectar ao Garmin Connect™</DialogTitle>
             <DialogDescription>
               Escolha o que autorizar. Depois, você confirma na página da Garmin.
             </DialogDescription>

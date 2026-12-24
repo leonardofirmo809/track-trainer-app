@@ -25,7 +25,14 @@ import {
   disconnectGarmin,
   isGarminSyncAllowed,
 } from "@/lib/garmin-session.server";
-import { garminWorkoutInput, garminWorkoutKey, toGarminWorkout } from "@/lib/garmin-workout";
+import {
+  garminWorkoutInput,
+  garminWorkoutKey,
+  toGarminWorkout,
+  garminWorkoutHash,
+  sentElsewhere,
+} from "@/lib/garmin-workout";
+import { calendarSlots, maySeeDevice } from "@/lib/training-calendar.server";
 import { sendGarminWorkoutOnce, type GarminSendStatus } from "@/lib/garmin-workout-send.server";
 import {
   createGarminSendStore,
@@ -365,10 +372,11 @@ export const getGarminRuns = createServerFn({ method: "GET" })
       return { state: athleteId === userId ? ("hidden" as const) : ("not_allowed" as const) };
 
     const since = new Date(Date.now() - RUNS_DAYS * 86_400_000).toISOString().slice(0, 10);
+    const device = await maySeeDevice(userId, athleteId);
     const { data: rows, error } = await db
       .from("garmin_activities")
       .select(
-        "summary_id, local_date, duration_seconds, distance_meters, avg_heart_rate, is_manual",
+        "summary_id, local_date, duration_seconds, distance_meters, avg_heart_rate, is_manual, device_name",
       )
       .eq("user_id", athleteId)
       .gte("local_date", since)
@@ -384,8 +392,10 @@ export const getGarminRuns = createServerFn({ method: "GET" })
           distance_meters: number | null;
           avg_heart_rate: number | null;
           is_manual: boolean;
+          device_name: string | null;
         }[]
       ).map((r) => ({
+        device: device ? r.device_name : null,
         id: r.summary_id,
         date: r.local_date,
         durationSeconds: r.duration_seconds,
@@ -420,10 +430,12 @@ export const getRecentStudentRuns = createServerFn({ method: "GET" })
         distance_meters: number | null;
         avg_heart_rate: number | null;
         is_manual: boolean;
+        device_name?: string | null;
       }[]
     )
       .filter((r) => isGarminEnabledFor(r.athlete_id, process.env.GARMIN_TEST_USER_IDS))
       .map((r) => ({
+        device: r.device_name ?? null,
         id: r.summary_id,
         studentId: r.student_id,
         studentName: r.full_name,
@@ -474,6 +486,7 @@ export const getGarminSendInfo = createServerFn({ method: "GET" })
     return {
       state: "ready" as const,
       self,
+      calendar: await calendarSlots(athleteId, todayInBrazil()),
       sends: (
         sends as {
           workout_date: string;
@@ -517,18 +530,38 @@ export const sendWorkoutToGarmin = createServerFn({ method: "POST" })
     if (data.date < todayInBrazil())
       throw new Response("Escolha a data de hoje ou uma data futura.", { status: 400 });
 
+    const sends = createGarminSendStore(db);
+    const send = {
+      userId: athleteId,
+      date: data.date,
+      key: garminWorkoutKey(data.distance, data.workout.code),
+    };
+    let workout: ReturnType<typeof toGarminWorkout>;
+    try {
+      workout = toGarminWorkout(data.workout);
+    } catch {
+      throw new Response("Este treino não tem etapas para enviar ao Garmin.", { status: 400 });
+    }
+    // Já enviado por aqui, atualizar continua valendo; o primeiro envio não pode repetir.
+    const before = await sends.find(send);
+    if (
+      (!before || before.status === "failed") &&
+      sentElsewhere(
+        { ...send, hash: garminWorkoutHash(workout) },
+        await calendarSlots(athleteId, data.date),
+      )
+    )
+      throw new Response(
+        "Este treino já está no Garmin, enviado pelo calendário. Para não repetir no relógio, atualize por lá.",
+        { status: 409 },
+      );
+
     let result;
     try {
       result = await sendGarminWorkoutOnce(
-        { ...(await garminDeps()), sends: createGarminSendStore(db) },
-        {
-          userId: athleteId,
-          date: data.date,
-          key: garminWorkoutKey(data.distance, data.workout.code),
-          sentBy: userId,
-          force: data.force,
-        },
-        toGarminWorkout(data.workout),
+        { ...(await garminDeps()), sends },
+        { ...send, sentBy: userId, force: data.force },
+        workout,
       );
     } catch (e) {
       console.error("[Garmin] envio:", e instanceof Error ? e.message : "erro desconhecido");

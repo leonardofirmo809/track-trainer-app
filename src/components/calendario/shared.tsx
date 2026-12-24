@@ -36,6 +36,7 @@ export const INTENSITY = {
 export const GARMIN_LABEL: Record<GarminStatus, string> = {
   none: "Não enviado ao Garmin",
   sent: "No Garmin",
+  plan: "No Garmin, pela planilha",
   changed: "Mudou depois do envio",
   moved: "Data antiga no Garmin",
   unconfirmed: "Envio não confirmado",

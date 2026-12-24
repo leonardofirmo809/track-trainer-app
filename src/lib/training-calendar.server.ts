@@ -21,7 +21,10 @@ import {
   garminInputFrom,
   garminWorkoutHash,
   garminWorkoutInput,
+  planKeyOfSource,
+  sentElsewhere,
   toGarminWorkout,
+  type GarminSlot,
 } from "@/lib/garmin-workout";
 import {
   moveSentGarminWorkout,
@@ -81,6 +84,69 @@ async function sendRows(athleteId: string, id?: string): Promise<SendRow[]> {
   return data as SendRow[];
 }
 
+/** Treino de planilha que deu origem a cada treino do calendário. */
+async function planKeys(ids: string[]): Promise<Map<string, string | null>> {
+  if (ids.length === 0) return new Map();
+  const { data, error } = await calendarDb
+    .from("calendar_workouts")
+    .select("id, source")
+    .in("id", ids);
+  if (error) throw new Response("Erro ao conferir os treinos já enviados.", { status: 500 });
+  return new Map(
+    (data as { id: string; source: string | null }[]).map((r) => [r.id, planKeyOfSource(r.source)]),
+  );
+}
+
+/** Enviados pela planilha e ainda valendo. */
+async function planSlots(athleteId: string, since: string): Promise<GarminSlot[]> {
+  const { data, error } = await calendarDb
+    .from("garmin_workout_sends")
+    .select("workout_date, workout_key, content_hash")
+    .eq("user_id", athleteId)
+    .gte("workout_date", since)
+    .neq("status", "failed")
+    .not("workout_key", "like", "cal:%");
+  if (error) throw new Response("Erro ao carregar os envios ao Garmin.", { status: 500 });
+  return (data as Pick<SendRow, "workout_date" | "workout_key" | "content_hash">[]).map((r) => ({
+    date: r.workout_date,
+    key: r.workout_key,
+    hash: r.content_hash,
+  }));
+}
+
+/** Enviados pelo calendário, para a planilha não repetir. */
+export async function calendarSlots(athleteId: string, since: string): Promise<GarminSlot[]> {
+  const rows = (await sendRows(athleteId)).filter(
+    (r) => r.status !== "failed" && r.workout_date >= since,
+  );
+  const keys = await planKeys(rows.map((r) => r.workout_key.slice(4)));
+  return rows.map((r) => ({
+    date: r.workout_date,
+    key: keys.get(r.workout_key.slice(4)) ?? null,
+    hash: r.content_hash,
+  }));
+}
+
+const hashOf = (workout: CalendarWorkout, zones: Zones) => {
+  try {
+    return garminWorkoutHash(garminOf(workout, zones));
+  } catch {
+    return ""; // sem etapas: só a origem serve para comparar
+  }
+};
+
+/** O modelo do relógio faz parte dos detalhes: a assessoria precisa dessa permissão. */
+export async function maySeeDevice(viewer: string, athleteId: string): Promise<boolean> {
+  if (viewer === athleteId) return true;
+  const { data, error } = await calendarDb.rpc("garmin_user_can_view", {
+    _viewer: viewer,
+    _athlete: athleteId,
+    _purpose: "activity_details",
+  });
+  if (error) throw new Response("Erro ao verificar a permissão.", { status: 500 });
+  return data === true;
+}
+
 /** Só quem o atleta autorizou, e com a conexão ativa. */
 export async function canSyncGarmin(student: CalendarStudent, userId: string): Promise<boolean> {
   const athleteId = student.user_id;
@@ -95,20 +161,32 @@ export async function canSyncGarmin(student: CalendarStudent, userId: string): P
 
 /**
  * sent = igual ao calendário; changed = mudou depois do envio; moved = ainda está
- * em outra data na Garmin; unconfirmed = a Garmin não respondeu.
+ * em outra data na Garmin; unconfirmed = a Garmin não respondeu; plan = já foi
+ * enviado pela planilha.
  */
-export type CalendarGarminStatus = "none" | "sent" | "changed" | "moved" | "unconfirmed";
+export type CalendarGarminStatus = "none" | "plan" | "sent" | "changed" | "moved" | "unconfirmed";
 
 export async function garminStatuses(
   athleteId: string,
   entries: { id: string; date: string; workout: CalendarWorkout }[],
   zones: Zones,
 ): Promise<Record<string, CalendarGarminStatus>> {
-  const rows = (await sendRows(athleteId)).filter((r) => r.status !== "failed");
+  if (entries.length === 0) return {};
+  const first = entries.reduce((min, e) => (e.date < min ? e.date : min), entries[0].date);
+  const [allRows, plan] = await Promise.all([sendRows(athleteId), planSlots(athleteId, first)]);
+  const rows = allRows.filter((r) => r.status !== "failed");
+  const keys = plan.length ? await planKeys(entries.map((e) => e.id)) : new Map();
   const statusOf = (e: (typeof entries)[number]): CalendarGarminStatus => {
     const mine = rows.filter((r) => r.workout_key === keyOf(e.id));
     if (mine.some((r) => r.workout_date !== e.date)) return "moved";
-    if (mine.length === 0) return "none";
+    if (mine.length === 0)
+      return plan.length > 0 &&
+        sentElsewhere(
+          { date: e.date, key: keys.get(e.id) ?? null, hash: hashOf(e.workout, zones) },
+          plan,
+        )
+        ? "plan"
+        : "none";
     if (mine[0].status !== "sent") return "unconfirmed";
     try {
       return mine[0].content_hash === garminWorkoutHash(garminOf(e.workout, zones))
@@ -188,6 +266,23 @@ export async function sendToGarmin(
       status: 502,
     });
   const { zones } = await calendarPaces(student);
+  // Já enviado por aqui, atualizar continua valendo; o primeiro envio não pode repetir.
+  if ((await sendRows(athleteId, entry.id)).every((r) => r.status === "failed")) {
+    const [plan, keys] = await Promise.all([
+      planSlots(athleteId, entry.date),
+      planKeys([entry.id]),
+    ]);
+    const mine = {
+      date: entry.date,
+      key: keys.get(entry.id) ?? null,
+      hash: hashOf(entry.workout, zones),
+    };
+    if (sentElsewhere(mine, plan))
+      throw new Response(
+        "Este treino já está no Garmin, enviado pela planilha. Para não repetir no relógio, atualize por lá.",
+        { status: 409 },
+      );
+  }
   const unconfirmed =
     "A Garmin não confirmou o treino. Veja no Garmin Connect se ele chegou antes de enviar de novo.";
   let result;

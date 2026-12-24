@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { runDateLabel, runText } from "@/lib/garmin-activities";
+import { garminDevice, runDateLabel, runText } from "@/lib/garmin-activities";
 import { getRecentStudentRuns } from "@/lib/garmin.functions";
 
 const FIRST = 8;
@@ -32,7 +32,9 @@ export function RecentRunsCard() {
                 <span className="min-w-0 flex-1 basis-40 truncate font-medium">
                   {r.studentName}
                 </span>
-                <span className="text-muted-foreground">{runText(r)}</span>
+                <span className="text-muted-foreground">
+                  {runText(r)} · {garminDevice(r.device)}
+                </span>
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {runDateLabel(r.date)}
                 </span>

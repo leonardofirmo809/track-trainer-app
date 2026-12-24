@@ -15,7 +15,8 @@ export function GarminHint() {
 
   let text: string;
   if (!status.connected)
-    text = "Conecte seu Garmin para receber os treinos no relógio e registrar suas corridas aqui.";
+    text =
+      "Conecte seu Garmin Connect para receber os treinos no relógio e registrar suas corridas aqui.";
   else if (
     status.state === "connected" &&
     status.company &&
@@ -30,7 +31,7 @@ export function GarminHint() {
       <Watch className="size-4 shrink-0 text-primary" />
       <span className="min-w-0 flex-1 basis-52">{text}</span>
       <Button asChild size="sm" variant="outline">
-        <Link to="/minha-conta">{status.connected ? "Escolher" : "Conectar Garmin"}</Link>
+        <Link to="/minha-conta">{status.connected ? "Escolher" : "Conectar"}</Link>
       </Button>
     </div>
   );

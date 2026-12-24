@@ -113,6 +113,8 @@ export type CompletedRun = {
   distanceMeters: number | null;
   avgHeartRate: number | null;
   manual: boolean;
+  /** Modelo do relógio; nulo quando não veio ou quem vê não pode saber. */
+  device?: string | null;
   /** Na tela Resultados, quando quem vê pode saber. */
   startedAt?: string;
   type?: string;
@@ -185,6 +187,16 @@ export const runDateLabel = (date: string) =>
     month: "2-digit",
     timeZone: "UTC",
   });
+
+/** Crédito exigido pela Garmin: "Garmin [modelo]", ou só "Garmin" sem o modelo. */
+export const garminDevice = (device: string | null | undefined) =>
+  !device ? "Garmin" : /^garmin\b/i.test(device) ? device : `Garmin ${device}`;
+
+/** Um crédito para vários dados: cada modelo uma vez. */
+export function garminCredit(devices: (string | null | undefined)[]): string {
+  const models = [...new Set(devices.filter(Boolean).map(garminDevice))];
+  return models.length ? models.join(", ") : "Garmin";
+}
 
 const TYPE_LABEL: Record<string, string> = {
   TREADMILL_RUNNING: "Esteira",

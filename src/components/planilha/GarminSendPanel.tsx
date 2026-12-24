@@ -12,6 +12,7 @@ import {
   garminWorkoutKey,
   nextDateFor,
   planDateFor,
+  sentElsewhere,
   toGarminWorkout,
 } from "@/lib/garmin-workout";
 import { movedDate, type PlanMove } from "@/lib/plan-moves";
@@ -79,7 +80,15 @@ export function GarminSendPanel({
     const workout = asInput(session);
     const key = garminWorkoutKey(distance, workout.code);
     const send = info.sends.find((s) => s.date === date && s.key === key);
-    if (!send || send.status === "failed") return "new";
+    if (!send || send.status === "failed") {
+      let hash = "";
+      try {
+        hash = garminWorkoutHash(toGarminWorkout(workout));
+      } catch {
+        // Sem etapas: só a origem serve para comparar.
+      }
+      return sentElsewhere({ date, key, hash }, info.calendar) ? "calendar" : "new";
+    }
     if (send.status !== "sent") return "unconfirmed";
     try {
       return send.hash === garminWorkoutHash(toGarminWorkout(workout)) ? "sent" : "changed";
@@ -183,9 +192,10 @@ export function GarminSendPanel({
                 <p className="text-sm font-medium">{session.dayLabel}</p>
                 <p className="text-xs text-muted-foreground">{session.workoutType}</p>
               </div>
-              {status === "sent" && (
+              {(status === "sent" || status === "calendar") && (
                 <span className="flex shrink-0 items-center gap-1 text-xs text-green-600 dark:text-green-400">
-                  <CheckCircle2 className="size-3.5" /> Enviado
+                  <CheckCircle2 className="size-3.5" />{" "}
+                  {status === "sent" ? "Enviado" : "Enviado pelo calendário"}
                 </span>
               )}
               {(status === "changed" || status === "unconfirmed") && (
@@ -207,10 +217,10 @@ export function GarminSendPanel({
                 size="sm"
                 variant="outline"
                 className="shrink-0"
-                disabled={progress !== null || !date}
+                disabled={progress !== null || !date || status === "calendar"}
                 onClick={() => sendAll([{ session, date }], status !== "new")}
               >
-                {status === "new"
+                {status === "new" || status === "calendar"
                   ? "Enviar"
                   : status === "changed"
                     ? "Atualizar"

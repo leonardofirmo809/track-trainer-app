@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { runDateLabel, runKm } from "@/lib/garmin-activities";
+import { garminCredit, runDateLabel, runKm } from "@/lib/garmin-activities";
 import { getRecentStudentRuns } from "@/lib/garmin.functions";
 import { hoursText, runsByStudent } from "@/lib/training-results";
 
@@ -50,6 +50,7 @@ export function StudentsResults({ onOpen }: { onOpen: (studentId: string) => voi
                         s.meters ? runKm(s.meters) : null,
                         hoursText(s.seconds),
                         `última ${runDateLabel(s.last)}`,
+                        garminCredit(s.devices),
                       ]
                         .filter(Boolean)
                         .join(" · ")}

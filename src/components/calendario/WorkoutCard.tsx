@@ -37,6 +37,7 @@ type CardProps = {
 /** Só o desenho; também usado como a cópia que acompanha o ponteiro. */
 export function WorkoutCardBody({ entry, ftp, done, missed, garmin }: CardProps) {
   const { workout } = entry;
+  const onGarmin = garmin === "sent" || garmin === "plan";
   const { minutes, meters } = plannedOf(workout, ftp);
   const intensity = INTENSITY[intensityOf(workout, ftp)];
   return (
@@ -78,14 +79,10 @@ export function WorkoutCardBody({ entry, ftp, done, missed, garmin }: CardProps)
           <span
             className={cn(
               "flex items-center gap-1",
-              garmin === "sent" ? "text-muted-foreground" : "text-destructive",
+              onGarmin ? "text-muted-foreground" : "text-destructive",
             )}
           >
-            {garmin === "sent" ? (
-              <Watch className="size-3" />
-            ) : (
-              <AlertTriangle className="size-3" />
-            )}
+            {onGarmin ? <Watch className="size-3" /> : <AlertTriangle className="size-3" />}
             {GARMIN_LABEL[garmin]}
           </span>
         )}

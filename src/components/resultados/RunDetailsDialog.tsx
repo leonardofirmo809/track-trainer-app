@@ -26,6 +26,7 @@ import {
   type CompletedRun,
 } from "@/lib/garmin-activities";
 import { CURVES, paceSeconds, type Curve, type RunDetails } from "@/lib/garmin-run-details";
+import { GarminCredit } from "@/components/garmin-credit";
 import { getRunDetails } from "@/lib/training-results.functions";
 import { paceText } from "@/lib/training-results";
 
@@ -57,6 +58,7 @@ export function RunDetailsDialog({
             {run.type ? runTypeLabel(run.type) : "Corrida"} · {runDateLabel(run.date)}
             {run.startedAt && `, ${runTimeLabel(run.startedAt)}`}
           </DialogTitle>
+          <GarminCredit devices={[run.device]} />
           <DialogDescription>{runText(run)}</DialogDescription>
         </DialogHeader>
         {isPending ? (
@@ -125,7 +127,6 @@ function Extras({ extras: e }: { extras: Loaded["extras"] }) {
     ["Descida", e.elevationLoss === null ? null : `${whole(e.elevationLoss)} m`],
     ["Calorias", e.calories && `${whole(e.calories)} kcal`],
     ["Passos", e.steps && whole(e.steps)],
-    ["Relógio", e.device],
   ].map(([label, value]) => [label as string, (value || null) as string | null]);
   const shown = items.filter(([, value]) => value !== null);
   if (shown.length === 0) return null;

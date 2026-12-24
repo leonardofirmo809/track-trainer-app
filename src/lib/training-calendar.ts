@@ -77,6 +77,8 @@ export type CalendarEntry = {
   seen: string;
 };
 export type CalendarRun = {
+  /** Modelo do relógio, para o crédito da Garmin. */
+  device?: string | null;
   id: string;
   date: string;
   durationSeconds: number;

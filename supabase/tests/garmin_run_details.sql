@@ -24,6 +24,14 @@ INSERT INTO public.garmin_company_authorizations (user_id, company_id, purpose) 
 SELECT pg_temp.ok(NOT pg_temp.coach_det(), 'detalhes: assessoria sem permissão das corridas não vê');
 INSERT INTO public.garmin_company_authorizations (user_id, company_id, purpose) VALUES (pg_temp.w('detalhista'), pg_temp.w('emp'), 'data');
 SELECT pg_temp.ok(pg_temp.coach_det() AND NOT public.garmin_user_can_view(pg_temp.w('dono_b'), pg_temp.w('detalhista'), 'activity_details'), 'detalhes: só a assessoria autorizada vê');
+INSERT INTO public.garmin_connections (user_id, garmin_user_id, status, access_token_enc, refresh_token_enc, permissions, connected_at)
+VALUES (pg_temp.w('detalhista'), 'g-detalhista', 'connected', 'v1.a.b', 'v1.a.b', '{ACTIVITY_EXPORT}', now());
+CREATE FUNCTION pg_temp.seen_device() RETURNS text LANGUAGE sql AS $$
+  SELECT COALESCE(max(device_name), 'nenhum') || ':' || count(*) FROM public.garmin_recent_runs(pg_temp.w('dono'), '2026-12-01') WHERE athlete_id = pg_temp.w('detalhista') $$;
+SELECT pg_temp.ok(pg_temp.seen_device() = 'x:1', 'crédito: com a permissão dos detalhes a lista traz o relógio');
+UPDATE public.garmin_company_authorizations SET revoked_at = GREATEST(now(), granted_at) WHERE user_id = pg_temp.w('detalhista') AND purpose = 'details';
+SELECT pg_temp.ok(pg_temp.seen_device() = 'nenhum:1', 'crédito: sem a permissão a corrida aparece sem o modelo');
+INSERT INTO public.garmin_company_authorizations (user_id, company_id, purpose) VALUES (pg_temp.w('detalhista'), pg_temp.w('emp'), 'details');
 SELECT pg_temp.ok(pg_temp.run_as(r, pg_temp.w('detalhista'), 'SELECT count(*) FROM public.garmin_run_details') = 'erro:42501', 'detalhes: ' || r || ' não lê a tabela direto')
 FROM unnest(ARRAY['anon', 'authenticated']) r;
 SELECT pg_temp.ok(pg_temp.run_as('service_role', NULL, format('SELECT public.garmin_save_run_details(%L, now(), ''{}'')', pg_temp.w('detalhista'))) IN ('true', 't'), 'detalhes: o backend consegue gravar');

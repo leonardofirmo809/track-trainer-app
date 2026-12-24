@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { GarminWeek } from "@/components/planilha/GarminExportDialog";
+import { GarminCredit } from "@/components/garmin-credit";
 import { runDateLabel, runDays, runKm, runText } from "@/lib/garmin-activities";
 import { getGarminRuns } from "@/lib/garmin.functions";
 import type { PlanMove } from "@/lib/plan-moves";
@@ -39,6 +40,9 @@ export function CompletedRuns({
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Previsto e realizado</CardTitle>
+        {data.state === "ready" && data.runs.length > 0 && (
+          <GarminCredit devices={data.runs.map((r) => r.device)} />
+        )}
         <CardDescription>
           Corridas dos últimos 28 dias recebidas do Garmin Connect, ligadas ao treino pela data.
         </CardDescription>

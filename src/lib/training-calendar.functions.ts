@@ -23,6 +23,7 @@ import {
   calendarPaces,
   canSyncGarmin,
   garminStatuses,
+  maySeeDevice,
   removeFromGarmin,
   sendToGarmin,
   syncMovedWorkout,
@@ -91,9 +92,10 @@ async function getRuns(student: CalendarStudent, viewer: string, from: string, t
     !(await isGarminSyncAllowed(createGarminStore(db), athleteId, "activities"))
   )
     return [];
+  const device = await maySeeDevice(viewer, athleteId);
   const { data, error: runsError } = await db
     .from("garmin_activities")
-    .select("summary_id, local_date, duration_seconds, distance_meters")
+    .select("summary_id, local_date, duration_seconds, distance_meters, device_name")
     .eq("user_id", athleteId)
     .gte("local_date", from)
     .lte("local_date", to)
@@ -105,6 +107,7 @@ async function getRuns(student: CalendarStudent, viewer: string, from: string, t
       date: r.local_date,
       durationSeconds: r.duration_seconds,
       distanceMeters: r.distance_meters === null ? null : Number(r.distance_meters),
+      device: device ? r.device_name : null,
     }),
   );
 }

@@ -310,3 +310,23 @@ export function garminWorkoutHash(workout: GarminWorkout): string {
 }
 
 export const garminWorkoutKey = (distance: string, code: string) => `${distance}:${code}`;
+
+/** A chave que um treino do calendário, aplicado de uma planilha, tem na planilha. */
+export function planKeyOfSource(source: string | null | undefined): string | null {
+  const parts = (source ?? "").split(":");
+  return parts.length === 6 ? garminWorkoutKey(parts[0], parts[5].replace(/#\d+$/, "")) : null;
+}
+
+/** Um treino já enviado pela planilha ou pelo calendário. */
+export type GarminSlot = { date: string; key: string | null; hash: string };
+
+/**
+ * O mesmo treino já foi enviado pelo outro caminho? Mesmo dia e mesmo treino da
+ * planilha, ou mesmo dia e conteúdo idêntico. Dois treinos diferentes no dia podem.
+ */
+export const sentElsewhere = (mine: GarminSlot, others: GarminSlot[]) =>
+  others.some(
+    (o) =>
+      o.date === mine.date &&
+      ((mine.key !== null && o.key === mine.key) || (mine.hash !== "" && o.hash === mine.hash)),
+  );

@@ -164,6 +164,8 @@ export type StudentRuns = {
   meters: number;
   seconds: number;
   last: string;
+  /** Relógio de cada corrida, para o crédito. */
+  devices: (string | null)[];
 };
 
 /** Um resumo por aluno, com quem correu por último primeiro. */
@@ -179,8 +181,10 @@ export function runsByStudent(
       meters: 0,
       seconds: 0,
       last: r.date,
+      devices: [],
     };
     s.runs++;
+    s.devices.push(r.device ?? null);
     s.meters += r.distanceMeters ?? 0;
     s.seconds += r.durationSeconds;
     if (r.date > s.last) s.last = r.date;

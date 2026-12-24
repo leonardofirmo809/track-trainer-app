@@ -2,10 +2,12 @@ import { useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { CheckCircle2, CircleDashed, CircleHelp, Clock, Footprints } from "lucide-react";
+import { GarminCredit } from "@/components/garmin-credit";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import {
+  garminDevice,
   runDateLabel,
   runKm,
   runText,
@@ -74,7 +76,17 @@ export function TrainingResults({ studentId }: { studentId: string }) {
       ) : (
         <>
           <section aria-label="Resumo das últimas 4 semanas" className="space-y-2">
-            <h2 className="text-sm font-medium text-muted-foreground">Últimas 4 semanas</h2>
+            <div>
+              <h2 className="text-sm font-medium text-muted-foreground">Últimas 4 semanas</h2>
+              {totals.runs > 0 && (
+                <GarminCredit
+                  label="Calculado com dados de"
+                  devices={data.weeks.flatMap((w) =>
+                    w.days.flatMap((d) => d.runs.map((r) => r.device)),
+                  )}
+                />
+              )}
+            </div>
             <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
               <Total
                 label="Treinos feitos"
@@ -198,6 +210,7 @@ function DayRow({ day, onOpen }: { day: ResultDay; onOpen: (run: CompletedRun) =
           <div key={run.id}>
             <p className="font-medium">{runText(run)}</p>
             <p className="text-xs text-muted-foreground">
+              {garminDevice(run.device)} ·{" "}
               {run.startedAt && run.type && (
                 <>
                   {runTypeLabel(run.type)} às {runTimeLabel(run.startedAt)} ·{" "}

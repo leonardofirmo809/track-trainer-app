@@ -10,11 +10,7 @@ import {
   setCoachPermission,
   startGarminConnection,
 } from "@/lib/garmin.functions";
-import {
-  GARMIN_OFFERED_PURPOSES,
-  garminConsentSigner,
-  type GarminPurpose,
-} from "@/lib/garmin-consent";
+import { GARMIN_OFFERED_PURPOSES, type GarminPurpose } from "@/lib/garmin-consent";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,6 +21,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { ADULTS_ONLY_GARMIN, ageGroup, todayInBrazil, type AgeGroup } from "@/lib/age";
 import { errorText } from "@/lib/error-text";
 import { PRIVACY_POLICY_URL } from "@/lib/legal";
 import { Badge } from "@/components/ui/badge";
@@ -120,14 +117,16 @@ export function GarminCard({ outcome }: { outcome?: string }) {
               state={status.state}
               active={status.activePurposes}
               company={status.company}
-              signer={status.signer}
+              age={status.age}
             />
+          ) : status.age === "minor" ? (
+            <p className="text-sm text-muted-foreground">{ADULTS_ONLY_GARMIN}</p>
           ) : (
             <Button onClick={() => setOpen(true)}>Conectar Garmin</Button>
           )}
         </CardContent>
         {!status.connected && (
-          <ConsentDialog open={open} onOpenChange={setOpen} knownSigner={status.signer} />
+          <ConsentDialog open={open} onOpenChange={setOpen} knownAge={status.age} />
         )}
       </Card>
     </section>
@@ -146,12 +145,12 @@ function ConnectedPanel({
   state,
   active,
   company,
-  signer,
+  age,
 }: {
   state: keyof typeof STATE_TEXT;
   active: GarminPurpose[];
   company: Company | null;
-  signer: ReturnType<typeof garminConsentSigner>;
+  age: AgeGroup;
 }) {
   const qc = useQueryClient();
   // "all" = desconectar; uma finalidade = retirar só ela.
@@ -216,7 +215,7 @@ function ConnectedPanel({
                 >
                   Retirar
                 </Button>
-              ) : p === "activity_details" && active.includes("activities") ? (
+              ) : p === "activity_details" && active.includes("activities") && age === "adult" ? (
                 <Button size="sm" variant="outline" onClick={() => setAllowing(true)}>
                   Autorizar
                 </Button>
@@ -236,7 +235,7 @@ function ConnectedPanel({
       {state === "connected" && company?.data && active.includes("activity_details") && (
         <CoachSwitch company={company} permission="details" />
       )}
-      {allowing && <DetailsDialog signer={signer} onClose={() => setAllowing(false)} />}
+      {allowing && <DetailsDialog onClose={() => setAllowing(false)} />}
       <Button size="sm" variant="outline" disabled={working} onClick={() => setConfirming("all")}>
         {state === "leaving" ? "Tentar de novo agora" : "Desconectar Garmin"}
       </Button>
@@ -341,27 +340,17 @@ function CoachSwitch({
 }
 
 /** Para quem já está conectado: aceita só os detalhes, sem voltar à Garmin. */
-function DetailsDialog({
-  signer,
-  onClose,
-}: {
-  signer: ReturnType<typeof garminConsentSigner>;
-  onClose: () => void;
-}) {
+function DetailsDialog({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient();
   const [accepted, setAccepted] = useState(false);
-  const [guardianName, setGuardianName] = useState("");
   const [sending, setSending] = useState(false);
-  const ready = accepted && (signer !== "guardian" || guardianName.trim() !== "");
 
   async function handleSubmit(ev: React.FormEvent) {
     ev.preventDefault();
-    if (!ready) return;
+    if (!accepted) return;
     setSending(true);
     try {
-      await allowRunDetails({
-        data: { accepted: true, guardianName: signer === "guardian" ? guardianName : undefined },
-      });
+      await allowRunDetails({ data: { accepted: true } });
       await qc.invalidateQueries({ queryKey: ["garmin-status"] });
       toast.success("Autorizado. Os detalhes aparecem a partir da próxima corrida.");
       onClose();
@@ -379,9 +368,6 @@ function DetailsDialog({
             <DialogTitle>{PURPOSE_TEXT.activity_details.title}</DialogTitle>
             <DialogDescription>{PURPOSE_TEXT.activity_details.description}</DialogDescription>
           </DialogHeader>
-          {signer === "guardian" && (
-            <GuardianField value={guardianName} onChange={setGuardianName} />
-          )}
           <div className="flex items-start gap-3 border-t pt-4">
             <Checkbox
               id="garmin-details-accept"
@@ -389,9 +375,7 @@ function DetailsDialog({
               onCheckedChange={(on) => setAccepted(on === true)}
             />
             <Label htmlFor="garmin-details-accept" className="leading-snug">
-              {signer === "guardian"
-                ? "Sou o responsável legal pelo atleta e autorizo o 8020Pace a usar estes dados."
-                : "Autorizo o 8020Pace a usar estes dados."}
+              Autorizo o 8020Pace a usar estes dados.
             </Label>
           </div>
           <p className="text-xs text-muted-foreground">
@@ -402,7 +386,7 @@ function DetailsDialog({
             <Button type="button" variant="outline" onClick={onClose}>
               Cancelar
             </Button>
-            <Button type="submit" disabled={!ready || sending}>
+            <Button type="submit" disabled={!accepted || sending}>
               {sending ? "Salvando…" : "Autorizar"}
             </Button>
           </DialogFooter>
@@ -412,48 +396,23 @@ function DetailsDialog({
   );
 }
 
-function GuardianField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor="garmin-guardian">Nome completo do responsável legal</Label>
-      <Input
-        id="garmin-guardian"
-        value={value}
-        maxLength={120}
-        onChange={(e) => onChange(e.target.value)}
-      />
-      <p className="text-xs text-muted-foreground">
-        O atleta tem menos de 18 anos: quem autoriza é o responsável.
-      </p>
-    </div>
-  );
-}
-
 function ConsentDialog({
   open,
   onOpenChange,
-  knownSigner,
+  knownAge,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  knownSigner: ReturnType<typeof garminConsentSigner>;
+  knownAge: AgeGroup;
 }) {
   const [purposes, setPurposes] = useState<Offered[]>([]);
   const [accepted, setAccepted] = useState(false);
   const [birthDate, setBirthDate] = useState("");
-  const [guardianName, setGuardianName] = useState("");
   const [sending, setSending] = useState(false);
 
   // O servidor refaz esta conta; aqui é só para mostrar os campos certos.
-  const signer =
-    knownSigner === "unknown"
-      ? garminConsentSigner(birthDate, new Date().toLocaleDateString("en-CA"))
-      : knownSigner;
-  const ready =
-    purposes.length > 0 &&
-    accepted &&
-    signer !== "unknown" &&
-    (signer === "athlete" || guardianName.trim() !== "");
+  const age = knownAge === "unknown" ? ageGroup(birthDate, todayInBrazil()) : knownAge;
+  const ready = purposes.length > 0 && accepted && age === "adult";
 
   async function handleSubmit(ev: React.FormEvent) {
     ev.preventDefault();
@@ -465,7 +424,6 @@ function ConsentDialog({
           purposes,
           accepted: true,
           birthDate: birthDate || undefined,
-          guardianName: signer === "guardian" ? guardianName : undefined,
         },
       });
       window.location.href = url;
@@ -518,7 +476,7 @@ function ConsentDialog({
             </div>
           ))}
 
-          {knownSigner === "unknown" && (
+          {knownAge === "unknown" && (
             <div className="space-y-1.5">
               <Label htmlFor="garmin-birth">Data de nascimento do atleta</Label>
               <Input
@@ -531,8 +489,10 @@ function ConsentDialog({
             </div>
           )}
 
-          {signer === "guardian" && (
-            <GuardianField value={guardianName} onChange={setGuardianName} />
+          {age === "minor" && (
+            <p role="alert" className="text-sm text-destructive">
+              {ADULTS_ONLY_GARMIN}
+            </p>
           )}
 
           <div className="flex items-start gap-3 border-t pt-4">
@@ -542,9 +502,7 @@ function ConsentDialog({
               onCheckedChange={(on) => setAccepted(on === true)}
             />
             <Label htmlFor="garmin-accept" className="leading-snug">
-              {signer === "guardian"
-                ? "Sou o responsável legal pelo atleta e autorizo o 8020Pace a usar os dados marcados acima."
-                : "Autorizo o 8020Pace a usar os dados marcados acima."}
+              Autorizo o 8020Pace a usar os dados marcados acima.
             </Label>
           </div>
           <p className="text-xs text-muted-foreground">

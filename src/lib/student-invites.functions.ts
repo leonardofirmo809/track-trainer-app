@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
+import { ageGroup, todayInBrazil } from "@/lib/age";
 import { isCompanyAccessActive } from "@/lib/company-access";
 import { hashInviteToken, newInviteToken } from "@/lib/invite-token.server";
 
@@ -30,7 +31,7 @@ async function getInviteContext(studentId: string, userId: string) {
   const [student, member, isAdmin] = await Promise.all([
     supabaseAdmin
       .from("students")
-      .select("id, user_id, coach_id, company_id, email")
+      .select("id, user_id, coach_id, company_id, email, birth_date")
       .eq("id", studentId)
       .maybeSingle(),
     supabaseAdmin
@@ -91,6 +92,11 @@ export const createStudentInvite = createServerFn({ method: "POST" })
       throw new Response("O aluno precisa estar em uma assessoria ativa para usar o app.", {
         status: 400,
       });
+    if (ageGroup(student.birth_date, todayInBrazil()) === "minor")
+      throw new Response(
+        "O acesso ao app é só para maiores de 18 anos. Você continua cuidando da planilha deste aluno por aqui.",
+        { status: 400 },
+      );
     const token = newInviteToken();
     const { data: result, error } = await db.rpc("create_student_invite", {
       _student: student.id,

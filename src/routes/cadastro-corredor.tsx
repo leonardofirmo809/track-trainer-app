@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { Activity } from "lucide-react";
 
@@ -15,10 +16,12 @@ function RunnerSignupPage() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [adult, setAdult] = useState(false);
   const [loading, setLoading] = useState(false);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (!adult) return toast.error("Para criar uma conta, é preciso ter 18 anos ou mais.");
     if (password.length < 6) return toast.error("A senha precisa ter ao menos 6 caracteres.");
     setLoading(true);
     const { error } = await supabase.auth.signUp({
@@ -77,6 +80,16 @@ function RunnerSignupPage() {
               <div className="space-y-2">
                 <Label htmlFor="password">Senha</Label>
                 <Input id="password" type="password" required minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} />
+              </div>
+              <div className="flex items-start gap-3">
+                <Checkbox
+                  id="adult"
+                  checked={adult}
+                  onCheckedChange={(on) => setAdult(on === true)}
+                />
+                <Label htmlFor="adult" className="leading-snug">
+                  Tenho 18 anos ou mais.
+                </Label>
               </div>
               <Button type="submit" className="w-full" disabled={loading}>{loading ? "Criando…" : "Criar minha conta"}</Button>
               <p className="text-sm text-center text-muted-foreground">

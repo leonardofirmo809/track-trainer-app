@@ -59,11 +59,16 @@ export function RecentRunsCard() {
             );
           })}
         </ul>
-        {!all && runs.length > FIRST && (
-          <Button variant="ghost" size="sm" className="mt-2" onClick={() => setAll(true)}>
-            Ver todas ({runs.length})
+        <div className="mt-2 flex flex-wrap gap-2">
+          {!all && runs.length > FIRST && (
+            <Button variant="ghost" size="sm" onClick={() => setAll(true)}>
+              Ver todas ({runs.length})
+            </Button>
+          )}
+          <Button asChild variant="outline" size="sm">
+            <Link to="/resultados">Resultados por aluno</Link>
           </Button>
-        )}
+        </div>
       </CardContent>
     </Card>
   );

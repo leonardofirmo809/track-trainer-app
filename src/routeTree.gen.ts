@@ -26,6 +26,7 @@ import { Route as AceitarConviteRouteImport } from './routes/aceitar-convite'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedTeste3kmRouteImport } from './routes/_authenticated/teste-3km'
+import { Route as AuthenticatedResultadosRouteImport } from './routes/_authenticated/resultados'
 import { Route as AuthenticatedPlanilha5kmRouteImport } from './routes/_authenticated/planilha-5km'
 import { Route as AuthenticatedPlanilha42kmRouteImport } from './routes/_authenticated/planilha-42km'
 import { Route as AuthenticatedPlanilha21kmRouteImport } from './routes/_authenticated/planilha-21km'
@@ -137,6 +138,11 @@ const IndexRoute = IndexRouteImport.update({
 const AuthenticatedTeste3kmRoute = AuthenticatedTeste3kmRouteImport.update({
   id: '/teste-3km',
   path: '/teste-3km',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
+const AuthenticatedResultadosRoute = AuthenticatedResultadosRouteImport.update({
+  id: '/resultados',
+  path: '/resultados',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
 const AuthenticatedPlanilha5kmRoute =
@@ -326,6 +332,7 @@ export interface FileRoutesByFullPath {
   '/planilha-21km': typeof AuthenticatedPlanilha21kmRoute
   '/planilha-42km': typeof AuthenticatedPlanilha42kmRoute
   '/planilha-5km': typeof AuthenticatedPlanilha5kmRoute
+  '/resultados': typeof AuthenticatedResultadosRoute
   '/teste-3km': typeof AuthenticatedTeste3kmRoute
   '/admin/alunos': typeof AuthenticatedAdminAlunosRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
@@ -371,6 +378,7 @@ export interface FileRoutesByTo {
   '/planilha-21km': typeof AuthenticatedPlanilha21kmRoute
   '/planilha-42km': typeof AuthenticatedPlanilha42kmRoute
   '/planilha-5km': typeof AuthenticatedPlanilha5kmRoute
+  '/resultados': typeof AuthenticatedResultadosRoute
   '/teste-3km': typeof AuthenticatedTeste3kmRoute
   '/admin/alunos': typeof AuthenticatedAdminAlunosRoute
   '/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
@@ -419,6 +427,7 @@ export interface FileRoutesById {
   '/_authenticated/planilha-21km': typeof AuthenticatedPlanilha21kmRoute
   '/_authenticated/planilha-42km': typeof AuthenticatedPlanilha42kmRoute
   '/_authenticated/planilha-5km': typeof AuthenticatedPlanilha5kmRoute
+  '/_authenticated/resultados': typeof AuthenticatedResultadosRoute
   '/_authenticated/teste-3km': typeof AuthenticatedTeste3kmRoute
   '/_authenticated/admin/alunos': typeof AuthenticatedAdminAlunosRoute
   '/_authenticated/admin/auditoria': typeof AuthenticatedAdminAuditoriaRoute
@@ -467,6 +476,7 @@ export interface FileRouteTypes {
     | '/planilha-21km'
     | '/planilha-42km'
     | '/planilha-5km'
+    | '/resultados'
     | '/teste-3km'
     | '/admin/alunos'
     | '/admin/auditoria'
@@ -512,6 +522,7 @@ export interface FileRouteTypes {
     | '/planilha-21km'
     | '/planilha-42km'
     | '/planilha-5km'
+    | '/resultados'
     | '/teste-3km'
     | '/admin/alunos'
     | '/admin/auditoria'
@@ -559,6 +570,7 @@ export interface FileRouteTypes {
     | '/_authenticated/planilha-21km'
     | '/_authenticated/planilha-42km'
     | '/_authenticated/planilha-5km'
+    | '/_authenticated/resultados'
     | '/_authenticated/teste-3km'
     | '/_authenticated/admin/alunos'
     | '/_authenticated/admin/auditoria'
@@ -722,6 +734,13 @@ declare module '@tanstack/react-router' {
       path: '/teste-3km'
       fullPath: '/teste-3km'
       preLoaderRoute: typeof AuthenticatedTeste3kmRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/resultados': {
+      id: '/_authenticated/resultados'
+      path: '/resultados'
+      fullPath: '/resultados'
+      preLoaderRoute: typeof AuthenticatedResultadosRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/planilha-5km': {
@@ -971,6 +990,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedPlanilha21kmRoute: typeof AuthenticatedPlanilha21kmRoute
   AuthenticatedPlanilha42kmRoute: typeof AuthenticatedPlanilha42kmRoute
   AuthenticatedPlanilha5kmRoute: typeof AuthenticatedPlanilha5kmRoute
+  AuthenticatedResultadosRoute: typeof AuthenticatedResultadosRoute
   AuthenticatedTeste3kmRoute: typeof AuthenticatedTeste3kmRoute
   AuthenticatedAlunosStudentIdRoute: typeof AuthenticatedAlunosStudentIdRouteWithChildren
   AuthenticatedAlunosNovoRoute: typeof AuthenticatedAlunosNovoRoute
@@ -992,6 +1012,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedPlanilha21kmRoute: AuthenticatedPlanilha21kmRoute,
   AuthenticatedPlanilha42kmRoute: AuthenticatedPlanilha42kmRoute,
   AuthenticatedPlanilha5kmRoute: AuthenticatedPlanilha5kmRoute,
+  AuthenticatedResultadosRoute: AuthenticatedResultadosRoute,
   AuthenticatedTeste3kmRoute: AuthenticatedTeste3kmRoute,
   AuthenticatedAlunosStudentIdRoute:
     AuthenticatedAlunosStudentIdRouteWithChildren,

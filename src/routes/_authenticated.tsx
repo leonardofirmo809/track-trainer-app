@@ -104,6 +104,7 @@ function Layout() {
       p.startsWith("/corredor") ||
       p.startsWith("/planilha-") ||
       p === "/calendario" ||
+      p === "/resultados" ||
       p === "/teste-3km" ||
       p.startsWith("/teste-3km/") ||
       p === "/minha-conta" ||

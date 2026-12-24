@@ -1,5 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Home, Users, ClipboardList, User, Target, CalendarDays } from "lucide-react";
+import { Home, Users, ClipboardList, User, Target, CalendarDays, ChartNoAxesColumn } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useGuardRoles } from "@/lib/use-role";
 
@@ -7,6 +7,7 @@ const coachItems = [
   { title: "Home", url: "/dashboard", icon: Home, match: (p: string) => p === "/dashboard" },
   { title: "Alunos", url: "/alunos", icon: Users, match: (p: string) => p === "/alunos" || p.startsWith("/alunos/") },
   { title: "Calendário", url: "/calendario", icon: CalendarDays, match: (p: string) => p === "/calendario" },
+  { title: "Resultados", url: "/resultados", icon: ChartNoAxesColumn, match: (p: string) => p === "/resultados" },
   { title: "Planilhas", url: "/planilha-5km", icon: ClipboardList, match: (p: string) => p.startsWith("/planilha-") || p.startsWith("/teste-") },
   { title: "Conta", url: "/minha-conta", icon: User, match: (p: string) => p === "/minha-conta" },
 ];
@@ -15,6 +16,7 @@ const runnerItems = [
   { title: "Início", url: "/corredor", icon: Home, match: (p: string) => p === "/corredor" },
   { title: "Planilha", url: "/corredor/planilha", icon: ClipboardList, match: (p: string) => p === "/corredor/planilha" || p.startsWith("/planilha-") },
   { title: "Calendário", url: "/calendario", icon: CalendarDays, match: (p: string) => p === "/calendario" },
+  { title: "Resultados", url: "/resultados", icon: ChartNoAxesColumn, match: (p: string) => p === "/resultados" },
   { title: "Avaliação", url: "/corredor/avaliacao", icon: Target, match: (p: string) => p === "/corredor/avaliacao" },
   { title: "Conta", url: "/minha-conta", icon: User, match: (p: string) => p === "/minha-conta" },
 ];

@@ -352,9 +352,15 @@ test("every notice is recorded without athlete, content or key", async () => {
   assert.deepEqual(
     notices.map((n) => ({ ...n, durationMs: 0 })),
     [
-      { kind: "activity-details", status: 400, durationMs: 0 },
-      { kind: "permissions", status: 200, durationMs: 0 },
-      { kind: "outro", status: 404, durationMs: 0 },
+      {
+        kind: "activity-details",
+        status: 400,
+        durationMs: 0,
+        handled: 0,
+        skipped: { no_data: 1 },
+      },
+      { kind: "permissions", status: 200, durationMs: 0, handled: 1, skipped: {} },
+      { kind: "outro", status: 404, durationMs: 0, handled: 0, skipped: {} },
     ],
   );
   const broken = async () => {
@@ -509,4 +515,68 @@ test("audit events and errors never carry tokens or secrets", async () => {
   assert.ok(logged.length > 0 && t.events.length > 0);
   const output = JSON.stringify([logged, t.events]);
   assert.ok(!/SEGREDO|segredo-ficticio|garmin-a|v1\./.test(output), output);
+});
+
+test("a notice says why something was not used, even when the answer is 200", async () => {
+  const t = await setup();
+  await t.connect("a");
+  await t.connect("b");
+  t.consents.set("b", new Set());
+  const run = (user: string, summaryId: string, activityType = "RUNNING") => ({
+    userId: `garmin-${user}`,
+    summaryId,
+    activityId: 1,
+    activityType,
+    startTimeInSeconds: 1_700_000_000,
+    durationInSeconds: 1800,
+  });
+  const tallyOf = async (kind: string, body: unknown) => {
+    const notices: { status: number; handled: number; skipped: object }[] = [];
+    await answerGarminWebhook(
+      kind,
+      post(body),
+      async () => t.deps,
+      async (n) => void notices.push(n),
+    );
+    const [{ status, handled, skipped }] = notices;
+    return { status, handled, skipped };
+  };
+  const activities = [
+    run("a", "1"),
+    run("a", "2", "CYCLING"),
+    run("b", "3"),
+    run("b", "4"),
+    run("x", "5"),
+  ];
+  assert.deepEqual(await tallyOf("activities", { activities }), {
+    status: 200,
+    handled: 1,
+    skipped: { other_sport: 1, not_allowed: 2, unknown_athlete: 1 },
+  });
+  // "a" só aceitou as corridas, não os detalhes.
+  const detail = (user: string, samples: object[]) => ({
+    userId: `garmin-${user}`,
+    summary: run(user, "1"),
+    samples,
+  });
+  const samples = [0, 5].map((s) => ({ startTimeInSeconds: 1_700_000_000 + s, heartRate: 120 }));
+  const activityDetails = [detail("a", samples), detail("a", []), detail("x", samples)];
+  assert.deepEqual(await tallyOf("activity-details", { activityDetails }), {
+    status: 200,
+    handled: 0,
+    skipped: { unusable: 1, not_allowed: 1, unknown_athlete: 1 },
+  });
+  t.consents.set("a", new Set(["activities", "activity_details"]));
+  assert.equal((await tallyOf("activity-details", { activityDetails })).handled, 1);
+  assert.deepEqual(await tallyOf("deregistrations", { userId: "garmin-x" }), {
+    status: 200,
+    handled: 0,
+    skipped: { unknown_athlete: 1 },
+  });
+  t.control.saveFails = true;
+  assert.deepEqual(await tallyOf("activities", { activities: [run("a", "6")] }), {
+    status: 503,
+    handled: 0,
+    skipped: { error: 1 },
+  });
 });

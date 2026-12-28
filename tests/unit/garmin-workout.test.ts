@@ -21,6 +21,7 @@ import {
   readGarminDays,
   sendGarminWorkout,
   sendGarminWorkoutOnce,
+  type GarminSendAttempt,
   type GarminSendStatus,
 } from "../../src/lib/garmin-workout-send.server.ts";
 import { garminWorkoutToFit } from "../../src/lib/planilha-fit-export.ts";
@@ -412,8 +413,13 @@ test("send: nothing reaches Garmin without the workouts consent", async () => {
 /** Mesma regra de garmin_claim_send, conferida no banco em garmin_coach_sending.sql. */
 function memorySends() {
   const rows = new Map<string, { hash: string; status: GarminSendStatus; id: number | null }>();
+  const attempts: GarminSendAttempt[] = [];
   return {
     rows,
+    attempts,
+    async record(attempt: GarminSendAttempt) {
+      attempts.push(attempt);
+    },
     async claim(s: { date: string; key: string; hash: string; force: boolean }) {
       const id = `${s.date}|${s.key}`;
       const row = rows.get(id);
@@ -574,4 +580,77 @@ test("read days: only our workouts whose date changed on Garmin", async () => {
   t.consents.set("a", new Set(["activities"]));
   await assert.rejects(readGarminDays(deps, "a", "2026-12-23"), GarminNotAllowedError);
   assert.equal(routes.length, 1);
+});
+
+test("attempts: each send leaves its step and code, never the content", async () => {
+  const t = await setup();
+  const deps = { ...t.deps, sends: memorySends() };
+  const send = { userId: "a", date: "2026-12-24", key: "10km:T1", sentBy: "coach", force: false };
+  const workout = toGarminWorkout(input);
+  const last = () => ({ ...deps.sends.attempts.at(-1)!, durationMs: 0 });
+  const base = { userId: "a", date: "2026-12-24", key: "10km:T1", durationMs: 0 };
+
+  t.control.scheduleStatus = 429;
+  await assert.rejects(sendGarminWorkoutOnce(deps, send, workout));
+  const refused = { operation: "send", result: "failed", step: "schedule", httpStatus: 429 };
+  assert.deepEqual(last(), { ...base, ...refused });
+
+  t.control.scheduleStatus = 200;
+  await sendGarminWorkoutOnce(deps, send, workout);
+  const accepted = { operation: "send", result: "accepted", step: null, httpStatus: null };
+  assert.deepEqual(last(), { ...base, ...accepted });
+  // Já enviado: nada foi à Garmin, não é tentativa.
+  await sendGarminWorkoutOnce(deps, send, workout);
+  assert.equal(deps.sends.attempts.length, 2);
+
+  const answer = deps.fetch;
+  // A cópia antiga não saiu: o envio vale, e a sobra fica registrada.
+  deps.fetch = async (url, init) =>
+    init.method === "DELETE" ? new Response(null, { status: 500 }) : answer(url, init);
+  assert.equal(await sendGarminWorkoutOnce(deps, { ...send, force: true }, workout), "sent");
+  const leftover = { operation: "cleanup", result: "failed", step: "workout", httpStatus: 500 };
+  assert.deepEqual(last(), { ...base, ...leftover });
+
+  deps.fetch = async () => {
+    throw new Error("sem rede");
+  };
+  await assert.rejects(sendGarminWorkoutOnce(deps, { ...send, force: true }, workout));
+  const lost = { operation: "send", result: "unconfirmed", step: "workout", httpStatus: null };
+  assert.deepEqual(last(), { ...base, ...lost });
+
+  t.consents.set("a", new Set());
+  await assert.rejects(sendGarminWorkoutOnce(deps, { ...send, force: true }, workout));
+  const denied = { operation: "send", result: "failed", step: "authorization", httpStatus: null };
+  assert.deepEqual(last(), { ...base, ...denied });
+});
+
+test("attempts: failing to record never changes the send", async () => {
+  const t = await setup();
+  const sends = {
+    ...memorySends(),
+    record: async () => {
+      throw new Error("tabela ainda não existe");
+    },
+  };
+  const send = { userId: "a", date: "2026-12-24", key: "10km:T1", sentBy: "a", force: false };
+  assert.equal(
+    await sendGarminWorkoutOnce({ ...t.deps, sends }, send, toGarminWorkout(input)),
+    "sent",
+  );
+});
+
+test("attempts: a move records the refusal and, if it stays there, the leftover", async () => {
+  const t = await setup();
+  const deps = { ...t.deps, sends: memorySends() };
+  const send = { userId: "a", date: "2026-12-25", key: "10km:T1", sentBy: "a", force: false };
+  await sendGarminWorkoutOnce(deps, send, toGarminWorkout(input));
+  deps.fetch = async () => new Response(null, { status: 500 });
+  assert.equal(await moveSentGarminWorkout(deps, send, "2026-12-24"), "kept");
+  assert.deepEqual(
+    deps.sends.attempts.slice(1).map((a) => [a.operation, a.result, a.step, a.httpStatus]),
+    [
+      ["move", "failed", "schedule", 500],
+      ["cleanup", "failed", "workout", 500],
+    ],
+  );
 });

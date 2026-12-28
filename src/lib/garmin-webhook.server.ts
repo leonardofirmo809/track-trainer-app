@@ -30,8 +30,32 @@ export type GarminWebhookKind = (typeof KINDS)[number];
 const isKind = (kind: string): kind is GarminWebhookKind =>
   (KINDS as readonly string[]).includes(kind);
 
+/**
+ * Por que algo de um aviso não foi aproveitado. unknown_athlete = nenhuma conta
+ * conectada; not_allowed = sem conexão ativa, permissão ou aceite; other_sport = não é
+ * corrida; unusable = detalhe de outro esporte ou sem amostras.
+ */
+export type GarminSkipReason =
+  | "too_large"
+  | "invalid_body"
+  | "no_data"
+  | "other_sport"
+  | "unusable"
+  | "unknown_athlete"
+  | "not_allowed"
+  | "error";
+export type GarminTally = {
+  /** Corridas, detalhes ou atletas atendidos. */
+  handled: number;
+  skipped: Partial<Record<GarminSkipReason, number>>;
+};
+const newTally = (): GarminTally => ({ handled: 0, skipped: {} });
+const skip = (tally: GarminTally, reason: GarminSkipReason, count = 1) => {
+  if (count > 0) tally.skipped[reason] = (tally.skipped[reason] ?? 0) + count;
+};
+
 /** O que fica registrado de cada aviso: nada do atleta, do conteúdo ou do endereço. */
-export type GarminNotice = {
+export type GarminNotice = GarminTally & {
   kind: GarminWebhookKind | "outro";
   status: number;
   durationMs: number;
@@ -76,10 +100,12 @@ export async function answerGarminWebhook(
 ): Promise<Response> {
   const message = (e: unknown) => (e instanceof Error ? e.message : "erro desconhecido");
   const startedAt = Date.now();
+  const tally = newTally();
   let response: Response;
   try {
-    response = await handleGarminWebhook(kind, request, loadDeps);
+    response = await handleGarminWebhook(kind, request, loadDeps, tally);
   } catch (e) {
+    skip(tally, "error");
     console.error("[Garmin] webhook:", message(e));
     response = reply(503);
   }
@@ -88,6 +114,7 @@ export async function answerGarminWebhook(
       kind: isKind(kind) ? kind : "outro",
       status: response.status,
       durationMs: Date.now() - startedAt,
+      ...tally,
     });
   } catch (e) {
     console.error("[Garmin] registro do aviso:", message(e));
@@ -99,11 +126,13 @@ export async function handleGarminWebhook(
   kind: string,
   request: Request,
   loadDeps: () => Promise<GarminWebhookDeps>,
+  tally = newTally(),
 ): Promise<Response> {
   if (!isKind(kind)) return reply(404);
   const limit = kind === "activity-details" ? MAX_DETAILS_BODY : MAX_BODY;
   const tooBig = () => {
     console.error(`[Garmin] webhook ${kind}: corpo maior que ${limit} bytes.`);
+    skip(tally, "too_large");
     return reply(413);
   };
   if (Number(request.headers.get("content-length") ?? 0) > limit) return tooBig();
@@ -113,13 +142,15 @@ export async function handleGarminWebhook(
   try {
     body = JSON.parse(text);
   } catch {
+    skip(tally, "invalid_body");
     return reply(400);
   }
-  if (kind === "activities") return receiveRuns(body, loadDeps);
-  if (kind === "activity-details") return receiveDetails(body, loadDeps);
+  if (kind === "activities") return receiveRuns(body, loadDeps, tally);
+  if (kind === "activity-details") return receiveDetails(body, loadDeps, tally);
   const ids = collectGarminUserIds(body);
   if (ids.size === 0) {
     console.error(`[Garmin] webhook ${kind}: nenhum userId no corpo.`);
+    skip(tally, "no_data");
     return reply(400);
   }
 
@@ -128,11 +159,16 @@ export async function handleGarminWebhook(
   for (const garminUserId of ids) {
     try {
       const userId = await deps.store.findUserByGarminId(garminUserId);
-      if (!userId) continue; // desconhecido ou já desconectado: nada a fazer
+      if (!userId) {
+        skip(tally, "unknown_athlete"); // ou já desconectado: nada a fazer
+        continue;
+      }
       if (kind === "deregistrations") await handleGarminDeregistration(deps, userId);
       else await refreshGarminPermissions(deps, userId, "garmin");
+      tally.handled++;
     } catch (e) {
       failed++;
+      skip(tally, "error");
       console.error(
         `[Garmin] webhook ${kind}:`,
         e instanceof Error ? e.message : "erro desconhecido",
@@ -146,13 +182,16 @@ export async function handleGarminWebhook(
 async function receiveRuns(
   body: unknown,
   loadDeps: () => Promise<GarminWebhookDeps>,
+  tally: GarminTally,
 ): Promise<Response> {
   const { found, runs } = collectGarminRuns(body);
   if (found === 0) {
     // Provável aviso no modo Ping, sem os dados: o portal precisa estar em Push.
     console.error("[Garmin] webhook activities: nenhuma atividade no corpo.");
+    skip(tally, "no_data");
     return reply(400);
   }
+  skip(tally, "other_sport", found - runs.length);
   if (runs.length === 0) return reply(200);
 
   const deps = await loadDeps();
@@ -161,20 +200,29 @@ async function receiveRuns(
     byAthlete.set(run.garminUserId, [...(byAthlete.get(run.garminUserId) ?? []), run]);
   let failed = 0;
   for (const [garminUserId, own] of byAthlete) {
+    let saved = 0;
     try {
       const userId = await deps.store.findUserByGarminId(garminUserId);
-      if (!userId || !(await isGarminSyncAllowed(deps.store, userId, "activities"))) continue;
-      for (const run of own) {
-        if (!(await deps.activities.save(userId, run))) break;
-        await deps.activities.saveExtras(userId, run);
+      if (!userId) {
+        skip(tally, "unknown_athlete", own.length);
+        continue;
       }
+      if (await isGarminSyncAllowed(deps.store, userId, "activities"))
+        for (const run of own) {
+          if (!(await deps.activities.save(userId, run))) break;
+          await deps.activities.saveExtras(userId, run);
+          saved++;
+        }
+      skip(tally, "not_allowed", own.length - saved);
     } catch (e) {
       failed++;
+      skip(tally, "error", own.length - saved);
       console.error(
         "[Garmin] webhook activities:",
         e instanceof Error ? e.message : "erro desconhecido",
       );
     }
+    tally.handled += saved;
   }
   return reply(failed ? 503 : 200);
 }
@@ -182,22 +230,31 @@ async function receiveRuns(
 async function receiveDetails(
   body: unknown,
   loadDeps: () => Promise<GarminWebhookDeps>,
+  tally: GarminTally,
 ): Promise<Response> {
   const { found, details } = collectGarminRunDetails(body);
   if (found === 0) {
     console.error("[Garmin] webhook activity-details: nenhum detalhe no corpo.");
+    skip(tally, "no_data");
     return reply(400);
   }
+  skip(tally, "unusable", found - details.length);
   if (details.length === 0) return reply(200);
   const deps = await loadDeps();
   let failed = 0;
   for (const d of details) {
     try {
       const userId = await deps.store.findUserByGarminId(d.garminUserId);
-      if (userId && (await isGarminSyncAllowed(deps.store, userId, "activity_details")))
-        await deps.activities.saveDetails(userId, d.startedAt, d.details);
+      if (!userId) skip(tally, "unknown_athlete");
+      else if (
+        (await isGarminSyncAllowed(deps.store, userId, "activity_details")) &&
+        (await deps.activities.saveDetails(userId, d.startedAt, d.details))
+      )
+        tally.handled++;
+      else skip(tally, "not_allowed");
     } catch (e) {
       failed++;
+      skip(tally, "error");
       console.error(
         "[Garmin] webhook activity-details:",
         e instanceof Error ? e.message : "erro desconhecido",

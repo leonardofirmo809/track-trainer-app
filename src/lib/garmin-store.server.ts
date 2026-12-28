@@ -354,6 +354,19 @@ export function createGarminSendStore(db: Db): GarminSendStore {
       check("listar atletas com envios", error);
       return [...new Set((data as { user_id: string }[]).map((r) => r.user_id))];
     },
+    async record(a) {
+      const { error } = await db.from("garmin_send_log").insert({
+        user_id: a.userId,
+        workout_date: a.date,
+        workout_key: a.key,
+        operation: a.operation,
+        result: a.result,
+        step: a.step,
+        http_status: a.httpStatus,
+        duration_ms: a.durationMs,
+      });
+      check("registrar tentativa de envio", error);
+    },
   };
 }
 
@@ -402,13 +415,17 @@ export async function saveGarminNotice(db: Db, notice: GarminNotice) {
     kind: notice.kind,
     status: notice.status,
     duration_ms: notice.durationMs,
+    handled: notice.handled,
+    skipped: notice.skipped,
   });
   check("registrar aviso", error);
 }
 
-export async function deleteOldGarminNotices(db: Db, before: string) {
-  const { error } = await db.from("garmin_webhook_log").delete().lt("received_at", before);
-  check("limpar avisos antigos", error);
+export async function deleteOldGarminLogs(db: Db, before: string) {
+  const notices = await db.from("garmin_webhook_log").delete().lt("received_at", before);
+  const sends = await db.from("garmin_send_log").delete().lt("created_at", before);
+  check("limpar avisos antigos", notices.error);
+  check("limpar tentativas antigas", sends.error);
 }
 
 /** Aceite dos detalhes por quem já está conectado. Aceitar de novo não muda nada. */

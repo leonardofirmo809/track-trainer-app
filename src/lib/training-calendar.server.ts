@@ -28,6 +28,7 @@ import {
 } from "@/lib/garmin-workout";
 import {
   moveSentGarminWorkout,
+  recordGarminAttempt,
   sendGarminWorkoutOnce,
   type GarminSendStatus,
 } from "@/lib/garmin-workout-send.server";
@@ -330,14 +331,18 @@ export async function removeFromGarmin(
       clean = false;
       continue;
     }
+    const send = { userId: athleteId, date: row.workout_date, key: row.workout_key };
+    const startedAt = Date.now();
     try {
       await withGarminSync(deps, athleteId, "workouts", (access) =>
         deleteGarminWorkout(deps.fetch, access, workoutId),
       );
     } catch (e) {
-      if (e instanceof GarminNotAllowedError || e instanceof GarminEndedError) return false;
       // 404: o atleta já tinha apagado lá.
-      if (!(e instanceof GarminApiError && e.status === 404)) {
+      const gone = e instanceof GarminApiError && e.status === 404;
+      if (!gone) await recordGarminAttempt(deps, send, "remove", startedAt, { error: e });
+      if (e instanceof GarminNotAllowedError || e instanceof GarminEndedError) return false;
+      if (!gone) {
         log("exclusão", e);
         throw new Response(
           "Não foi possível tirar o treino da Garmin. Ele continua no calendário; tente de novo.",
@@ -345,7 +350,8 @@ export async function removeFromGarmin(
         );
       }
     }
-    await deps.sends.remove({ userId: athleteId, date: row.workout_date, key: row.workout_key });
+    await recordGarminAttempt(deps, send, "remove", startedAt);
+    await deps.sends.remove(send);
   }
   return clean;
 }

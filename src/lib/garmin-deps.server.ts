@@ -5,12 +5,12 @@ import { runGarminMaintenance } from "@/lib/garmin-session.server";
 import {
   createGarminActivityStore,
   createGarminStore,
-  deleteOldGarminNotices,
+  deleteOldGarminLogs,
   saveGarminNotice,
 } from "@/lib/garmin-store.server";
 import type { GarminNotice } from "@/lib/garmin-webhook.server";
 
-const NOTICE_DAYS = 30;
+const LOG_DAYS = 30;
 
 export async function garminDeps() {
   return {
@@ -33,8 +33,8 @@ export async function runScheduledGarminMaintenance() {
     console.error("[Garmin] manutenção:", e instanceof Error ? e.message : "erro desconhecido");
   }
   try {
-    const before = new Date(Date.now() - NOTICE_DAYS * 86_400_000).toISOString();
-    await deleteOldGarminNotices(supabaseAdmin, before);
+    const before = new Date(Date.now() - LOG_DAYS * 86_400_000).toISOString();
+    await deleteOldGarminLogs(supabaseAdmin, before);
   } catch (e) {
     console.error("[Garmin] limpeza:", e instanceof Error ? e.message : "erro desconhecido");
   }

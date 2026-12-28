@@ -18,8 +18,11 @@ import { cn } from "@/lib/utils";
 export function AthletePicker({
   value,
   onChange,
+  empty = "Escolher atleta",
 }: {
   value: string;
+  /** Texto sem ninguém escolhido. */
+  empty?: string;
   onChange: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -53,7 +56,7 @@ export function AthletePicker({
           <span className="flex min-w-0 items-center gap-2">
             <Users className="size-4 shrink-0 text-muted-foreground" />
             <span className="truncate">
-              {selected?.full_name ?? (isLoading ? "Carregando…" : "Escolher atleta")}
+              {selected?.full_name ?? (isLoading ? "Carregando…" : empty)}
             </span>
           </span>
           <ChevronsUpDown className="size-4 shrink-0 opacity-60" />

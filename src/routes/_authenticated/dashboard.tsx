@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth-context";
 import { RecentRunsCard } from "@/components/dashboard-recent-runs";
+import { ReviewNotice } from "@/components/revisao/ReviewNotice";
 import { getStudentScopeFilter } from "@/lib/student-scope";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -212,6 +213,8 @@ function Dashboard() {
 
             {/* Treinos para vencer */}
             <ExpiringPlansCard data={expiring.data ?? null} />
+
+            <ReviewNotice />
 
             <RecentRunsCard />
 

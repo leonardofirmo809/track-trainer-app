@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import {
   DndContext,
   DragOverlay,
@@ -14,11 +15,21 @@ import {
   type CollisionDetection,
   type DragOverEvent,
 } from "@dnd-kit/core";
-import { BookOpen, CalendarPlus, ChevronLeft, ChevronRight, Moon, Plus } from "lucide-react";
+import {
+  BookOpen,
+  CalendarPlus,
+  ChevronLeft,
+  ChevronRight,
+  MessageCircleQuestion,
+  Moon,
+  Plus,
+} from "lucide-react";
 import { toast } from "sonner";
 import { WorkoutEditorDialog } from "@/components/planilha/PlanilhaCustomizerSheet";
 import { GarminCredit } from "@/components/garmin-credit";
 import { RunDetailsDialog } from "@/components/resultados/RunDetailsDialog";
+import { ReviewNotice } from "@/components/revisao/ReviewNotice";
+import { useRunReview } from "@/components/revisao/use-run-review";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -136,6 +147,7 @@ export function TrainingCalendar({
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === studentId ? prev : undefined),
   });
   const data = query.data;
+  const review = useRunReview(studentId);
   const sensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 300, tolerance: 8 } }),
@@ -443,6 +455,7 @@ export function TrainingCalendar({
             devices={runs.filter(visible).map((r) => r.device)}
           />
         )}
+        <ReviewNotice studentId={studentId} />
         {planWeeks.size > 0 && (
           <p className="text-xs text-muted-foreground">
             {full
@@ -480,6 +493,20 @@ export function TrainingCalendar({
                     outside={view === "mes" && day.slice(0, 7) !== date.slice(0, 7)}
                     empty={!entries.some((e) => e.date === day)}
                     rest={isRest(day) && !runs.some((r) => r.date === day)}
+                    review={
+                      review.open.some((i) => i.date === day) && (
+                        <Link
+                          to="/resultados/revisar"
+                          search={{ aluno: studentId, de: day, ate: day }}
+                          className="flex items-center gap-1 rounded-sm font-medium text-primary underline-offset-2 hover:underline"
+                          aria-label={`Revisar corridas de ${shortDay(day)}`}
+                          title="Revisar corridas"
+                        >
+                          <MessageCircleQuestion className="size-3.5" aria-hidden />
+                          <span className="lg:hidden">Revisar</span>
+                        </Link>
+                      )
+                    }
                     runs={runs
                       .filter(
                         (r) =>
@@ -775,6 +802,7 @@ function Day({
   outside,
   empty,
   rest,
+  review,
   runs,
   add,
   children,
@@ -784,6 +812,8 @@ function Day({
   outside: boolean;
   empty: boolean;
   rest: boolean;
+  /** Atalho para a dúvida do dia, se houver. */
+  review: ReactNode;
   runs: ReactNode;
   add: ReactNode;
   children: ReactNode;
@@ -813,6 +843,7 @@ function Day({
           </span>
         </span>
         {isToday && <span className="text-primary">Hoje</span>}
+        {review}
         <span className="ml-auto">{add}</span>
       </header>
       <div className="space-y-1.5">

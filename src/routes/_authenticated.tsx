@@ -105,6 +105,7 @@ function Layout() {
       p.startsWith("/planilha-") ||
       p === "/calendario" ||
       p === "/resultados" ||
+      p === "/resultados/revisar" ||
       p === "/teste-3km" ||
       p.startsWith("/teste-3km/") ||
       p === "/minha-conta" ||

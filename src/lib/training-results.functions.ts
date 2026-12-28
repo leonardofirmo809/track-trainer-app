@@ -5,10 +5,10 @@ import { assertCanManageStudentTraining } from "@/lib/company-permissions.server
 import type { RunExtras } from "@/lib/garmin-activities";
 import { timeInZones, type PaceZone, type RunDetails } from "@/lib/garmin-run-details";
 import { addDays, planMonday, todayInBrazil } from "@/lib/plan-moves";
-import { calendarDb as db, calendarPaces } from "@/lib/training-calendar.server";
+import { calendarAccess, calendarDb as db, calendarPaces } from "@/lib/training-calendar.server";
 import { comparePace, plannedZones } from "@/lib/training-compare";
 import { LINK_DAYS, percentDone, type Prescribed } from "@/lib/training-match";
-import { maySee, saveRunLink } from "@/lib/received-runs.server";
+import { decideRun, maySee } from "@/lib/received-runs.server";
 import { loadTraining } from "@/lib/training-record.server";
 import { buildResults, resultsSince } from "@/lib/training-results";
 
@@ -35,12 +35,12 @@ export const getTrainingResults = createServerFn({ method: "GET" })
 
 /** Uma corrida, o treino dela e os treinos próximos que podem ser o dela. */
 async function linkContext(studentId: string, runId: string, viewer: string) {
-  const student = await assertCanManageStudentTraining(studentId, viewer, true);
+  const { student, mode } = await calendarAccess(studentId, viewer);
   const athleteId = student.user_id;
   if (!athleteId || !(await maySee(athleteId, viewer, "activities")))
     throw new Response("Você não pode ver esta corrida.", { status: 403 });
   const { data, error } = await db
-    .from("garmin_activities")
+    .from("garmin_runs")
     .select("local_date")
     .eq("user_id", athleteId)
     .eq("summary_id", runId)
@@ -55,6 +55,7 @@ async function linkContext(studentId: string, runId: string, viewer: string) {
   const taken = new Set(runs.filter((r) => r.id !== runId).map((r) => r.ref));
   return {
     athleteId,
+    mayDiscard: mode === "full",
     run,
     ftp,
     criteria,
@@ -71,7 +72,7 @@ export const getRunLink = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => runTarget.parse(input))
   .handler(async ({ data, context }) => {
-    const { run, linked, options, ftp, criteria } = await linkContext(
+    const { run, linked, options, ftp, criteria, mayDiscard } = await linkContext(
       data.studentId,
       data.runId,
       context.userId,
@@ -92,6 +93,7 @@ export const getRunLink = createServerFn({ method: "GET" })
         zones: plannedZones(linked.workout, ftp),
       },
       donePercent: criteria.donePercent,
+      mayDiscard,
       options: options.map(view),
     };
   });
@@ -107,12 +109,19 @@ export const setRunLink = createServerFn({ method: "POST" })
     const item = data.ref === null ? null : options.find((i) => i.ref === data.ref);
     const saved =
       item !== undefined &&
-      (await saveRunLink({ athleteId, runId: data.runId, item, by: context.userId }));
-    if (!saved)
+      (await decideRun({
+        athleteId,
+        by: context.userId,
+        kind: "link",
+        decision: "link",
+        runId: data.runId,
+        item,
+      }));
+    if (!saved || saved.result !== "ok")
       throw new Response("Este treino não está mais disponível para esta corrida.", {
         status: 409,
       });
-    return { ok: true as const };
+    return { id: saved.id };
   });
 
 /** Detalhes de uma corrida. Sem o aceite do atleta, nada além do que a lista já mostra. */

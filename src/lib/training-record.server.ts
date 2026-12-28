@@ -5,7 +5,7 @@ import { addDays, planMonday, planMoves, todayInBrazil } from "@/lib/plan-moves"
 import { releasedPhase } from "@/lib/plan-phase-release";
 import { getActivePlanSource, planPayloadToWeeks } from "@/lib/plan-to-weeks";
 import type { DayCode } from "@/lib/planilha-5km-data";
-import { receivedRuns, saveRunLink } from "@/lib/received-runs.server";
+import { receivedRuns, saveAutomaticLink } from "@/lib/received-runs.server";
 import {
   planToCalendar,
   plannedOf,
@@ -184,7 +184,7 @@ export async function loadTraining(
   // Grava o vínculo sem dúvida: mover o treino depois não o desfaz.
   await Promise.all(
     created.map(({ runId, item }) =>
-      saveRunLink({ athleteId: student.user_id!, runId, item, by: null }).catch(() =>
+      saveAutomaticLink({ athleteId: student.user_id!, runId, item }).catch(() =>
         console.error("[Treinos] vínculo automático não gravado."),
       ),
     ),

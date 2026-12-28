@@ -1,7 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { AthletePicker } from "@/components/calendario/AthletePicker";
 import { StudentsResults } from "@/components/resultados/StudentsResults";
 import { TrainingResults } from "@/components/resultados/TrainingResults";
+import { ReviewNotice } from "@/components/revisao/ReviewNotice";
 import { Button } from "@/components/ui/button";
 import { useOwnStudent } from "@/lib/use-own-student";
 
@@ -38,7 +39,13 @@ function ResultsPage() {
             Meus resultados
           </Button>
         )}
+        <Button asChild variant="ghost" size="sm" className="sm:ml-auto">
+          <Link to="/resultados/revisar" search={aluno ? { aluno } : {}}>
+            Corridas para revisar
+          </Link>
+        </Button>
       </div>
+      {(studentId || !own.self) && <ReviewNotice studentId={studentId || undefined} />}
       {studentId ? (
         <TrainingResults key={studentId} studentId={studentId} />
       ) : own.self ? (

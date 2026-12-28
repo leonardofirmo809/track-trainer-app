@@ -77,6 +77,19 @@ atividade criada ou editada à mão no Garmin Connect. A ordem de chegada nunca 
 | Editada    | Do relógio | Fica a editada (`stale`)                                               |
 | Mesmo tipo | Diferente  | Fica a gravada; a outra vai para `garmin_activity_issues` (`conflict`) |
 
+Entre versões sem ordem conhecida, e só enquanto ninguém escolhe, os indicadores usam a editada à
+mão; se empatar, a de menor distância e depois a de menor duração. É provisório, não depende de qual
+chegou primeiro e não aumenta o volume. A visão `garmin_runs` aplica essa regra e as decisões; toda
+tela lê dela, nunca de `garmin_activities`.
+
+## Decisões sobre corridas
+
+A tela **Corridas para revisar** (`/resultados/revisar`) mostra as dúvidas. Cada decisão fica em
+`garmin_run_decisions` (quem, quando, o quê e como desfazer) e o efeito em `garmin_run_choices` e
+`garmin_run_links`. O que veio da Garmin não é alterado, então um aviso novo não desfaz a decisão: uma
+versão diferente vira outra pergunta. O aluno com treinador só liga corridas a treinos; o resto é do
+treinador. O corredor sem treinador decide tudo.
+
 Na atividade composta contam as partes, não a principal (`counted = false`), a não ser que alguém
 já tenha ligado a principal a um treino à mão.
 

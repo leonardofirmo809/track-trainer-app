@@ -276,6 +276,81 @@ try {
     "detalhe incompleto atrasado não substitui o completo",
   );
 
+  // ── Decisões e avisos ao mesmo tempo ──
+  const effective = async (id) =>
+    (
+      await must(
+        db
+          .from("garmin_runs")
+          .select("distance_meters, counted")
+          .eq("user_id", a.id)
+          .eq("summary_id", id),
+      )
+    )[0];
+  const decide = (kind, decision, runId, otherId = null, versionId = null) =>
+    must(
+      db.rpc("garmin_decide_run", {
+        _user: a.id,
+        _by: a.id,
+        _kind: kind,
+        _decision: decision,
+        _run: runId,
+        _other: otherId,
+        _issue: versionId,
+      }),
+    );
+  // Duas edições à mão, nas duas ordens e ao mesmo tempo.
+  const edits = [5400, 5200].map((distanceInMeters) => ({ distanceInMeters, manual: true }));
+  const provisional = [];
+  for (const [i, order] of [edits, [...edits].reverse(), null].entries()) {
+    const deliveries = (order ?? edits).map((e) => run(a, `m${i}`, 70 + i, e));
+    if (order) for (const d of deliveries) await send("activities", [d]);
+    else await Promise.all(deliveries.map((d) => send("activities", [d])));
+    provisional.push(Number((await effective(`m${i}`)).distance_meters));
+  }
+  ok(
+    provisional.every((m) => m === 5200) &&
+      (await issues(a, "conflict")).filter((i) => i.summary_id.startsWith("m")).length === 3,
+    "duas edições à mão, em qualquer ordem: o mesmo valor provisório e uma pergunta",
+  );
+  await send("activities", [
+    run(a, "x1", 80, { activityId: 9001 }),
+    run(a, "x2", 80, { activityId: 9002, distanceInMeters: 5050 }),
+  ]);
+  const [one, two] = await Promise.all([
+    decide("overlap", "keep_one", "x1", "x2"),
+    decide("overlap", "keep_one", "x2", "x1"),
+    ...Array.from({ length: 6 }, (_, i) =>
+      send("activities", [
+        run(a, i % 2 ? "x1" : "x2", 80, {
+          activityId: i % 2 ? 9001 : 9002,
+          distanceInMeters: 5100 + i,
+          manual: true,
+        }),
+      ]),
+    ),
+  ]);
+  const [x1, x2] = [await effective("x1"), await effective("x2")];
+  ok(
+    [one.result, two.result].sort().join() === "already,ok" && x1.counted !== x2.counted,
+    "duas pessoas decidindo juntas, com avisos chegando: vale uma decisão só",
+  );
+  const winner = one.result === "ok" ? one : two;
+  const undone = await Promise.all(
+    [1, 2].map(() =>
+      must(db.rpc("garmin_undo_decision", { _user: a.id, _by: a.id, _id: winner.id })),
+    ),
+  );
+  ok(
+    undone
+      .map((u) => u.result)
+      .sort()
+      .join() === "already,ok" &&
+      (await effective("x1")).counted &&
+      (await effective("x2")).counted,
+    "desfazer duas vezes ao mesmo tempo desfaz uma",
+  );
+
   // ── Isolamento ──
   await send("activities", [run(b, "r1", 1, { distanceInMeters: 9000 })]);
   ok(
@@ -293,6 +368,15 @@ try {
       "garmin_run_details",
       "garmin_run_links",
     ].map((table) => browser.from(table).select("*")),
+    ...["garmin_runs", "garmin_run_choices", "garmin_run_decisions"].map((table) =>
+      browser.from(table).select("*"),
+    ),
+    browser.rpc("garmin_review", {
+      _viewer: a.id,
+      _student: null,
+      _since: "2027-01-01",
+      _unlinked_since: "2027-01-01",
+    }),
     ...["garmin_send_log", "garmin_webhook_log"].map((table) => browser.from(table).select("*")),
     browser.rpc("garmin_receive_activity", { _user: a.id, _run: {} }),
     browser.rpc("garmin_recent_runs", { _viewer: a.id, _since: "2027-01-01" }),

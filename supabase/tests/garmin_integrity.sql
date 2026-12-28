@@ -30,9 +30,29 @@ SELECT pg_temp.rc('a', '{"distance_meters": 6000}');
 SELECT pg_temp.ok(pg_temp.issues('conflict') = 1 AND (SELECT data->>'distance_meters' = '6000' FROM public.garmin_activity_issues WHERE user_id = pg_temp.w('integra') AND kind = 'conflict'), 'integridade: a outra versão fica registrada uma vez só');
 SELECT pg_temp.ok(pg_temp.rc('a', '{"distance_meters": 5200, "avg_heart_rate": null, "is_manual": true}') = 'updated'
   AND (pg_temp.act('a')).distance_meters = 5200 AND (pg_temp.act('a')).avg_heart_rate = 150 AND (pg_temp.act('a')).is_manual, 'integridade: a editada à mão vence a do relógio e o que ela não traz é mantido');
-SELECT pg_temp.ok((SELECT data->>'distance_meters' = '5000' FROM public.garmin_activity_issues WHERE user_id = pg_temp.w('integra') AND kind = 'replaced'), 'integridade: a versão trocada é preservada');
+SELECT pg_temp.ok((SELECT string_agg(data->>'distance_meters', ',' ORDER BY data->>'distance_meters') = '5000,6000' FROM public.garmin_activity_issues WHERE user_id = pg_temp.w('integra') AND kind = 'replaced') AND pg_temp.issues('conflict') = 0, 'integridade: as versões do relógio são preservadas e deixam de ser dúvida');
 SELECT pg_temp.ok(pg_temp.rc('a') = 'stale' AND (pg_temp.act('a')).distance_meters = 5200 AND (pg_temp.act('a')).is_manual, 'integridade: aviso antigo do relógio não desfaz a edição');
 SELECT pg_temp.ok(pg_temp.rc('a', '{"distance_meters": 5300, "is_manual": true}') = 'conflict' AND (pg_temp.act('a')).distance_meters = 5200, 'integridade: duas edições diferentes são inconsistência');
+
+-- Quatro versões da mesma corrida, nas 24 ordens possíveis: o que vale e o que fica à
+-- espera não dependem da ordem.
+CREATE TEMP TABLE versions (name text PRIMARY KEY, patch jsonb);
+INSERT INTO versions VALUES ('w1', '{"distance_meters": 5000}'), ('w2', '{"distance_meters": 4900}'),
+  ('e1', '{"distance_meters": 5400, "is_manual": true}'), ('e2', '{"distance_meters": 5200, "is_manual": true}');
+CREATE TEMP TABLE orders AS
+SELECT row_number() OVER () AS n, ARRAY[a.name, b.name, c.name, d.name] AS list
+FROM versions a, versions b, versions c, versions d
+WHERE a.name NOT IN (b.name, c.name, d.name) AND b.name NOT IN (c.name, d.name) AND c.name <> d.name;
+SELECT pg_temp.rc('ordem' || o.n, v.patch || jsonb_build_object('started_at', '2027-03-01T10:00Z'::timestamptz + o.n * interval '1 day', 'local_date', '2027-03-01'::date + o.n::integer))
+FROM orders o, unnest(o.list) WITH ORDINALITY x(name, i) JOIN versions v USING (name) ORDER BY o.n, x.i;
+SELECT pg_temp.ok((SELECT count(*) = 24 AND bool_and(distance_meters = 5200 AND is_manual) FROM public.garmin_runs WHERE user_id = pg_temp.w('integra') AND summary_id LIKE 'ordem%'), 'ordem: 24 ordens, o mesmo valor provisório');
+SELECT pg_temp.ok((SELECT count(*) = 24 AND bool_and(known = '4900.00,5000.00,5200.00,5400.00' AND pending = 1) FROM (
+  SELECT a.summary_id, string_agg(DISTINCT to_char(COALESCE((i.data->>'distance_meters')::numeric, 0), 'FM9999.00'), ',') || '' AS x,
+    (SELECT string_agg(to_char(d, 'FM9999.00'), ',' ORDER BY d) FROM (SELECT a.distance_meters AS d UNION SELECT (j.data->>'distance_meters')::numeric FROM public.garmin_activity_issues j WHERE j.user_id = a.user_id AND j.summary_id = a.summary_id) k) AS known,
+    count(*) FILTER (WHERE i.kind = 'conflict') AS pending
+  FROM public.garmin_activities a JOIN public.garmin_activity_issues i USING (user_id, summary_id)
+  WHERE a.user_id = pg_temp.w('integra') AND a.summary_id LIKE 'ordem%' GROUP BY a.user_id, a.summary_id, a.distance_meters) t), 'ordem: as quatro versões ficam guardadas e só uma pergunta fica aberta');
+DELETE FROM public.garmin_activities WHERE user_id = pg_temp.w('integra') AND summary_id LIKE 'ordem%';
 
 -- Fora de ordem: o resultado é o mesmo da ordem certa
 SELECT pg_temp.rc('b', '{"started_at": "2027-02-02T10:00Z", "local_date": "2027-02-02", "distance_meters": 5200, "avg_heart_rate": null, "is_manual": true}');
@@ -95,7 +115,7 @@ SELECT pg_temp.ok(pg_temp.det('{"step":5,"curves":{"speed":[4,3,3],"heartRate":[
 SELECT pg_temp.ok(pg_temp.rc('d1', '{"started_at": "2027-02-08T10:00Z", "local_date": "2027-02-08", "activity_id": 91, "calories": 300, "max_speed": 4.15234567}') = 'updated' AND (pg_temp.act('d1')).calories = 300, 'integridade: com o aceite, os extras completam a corrida');
 SELECT pg_temp.ok(pg_temp.rc('d1', '{"started_at": "2027-02-08T10:00Z", "local_date": "2027-02-08", "calories": 300, "max_speed": 4.15234567}') = 'duplicate', 'integridade: o arredondamento do banco não vira diferença');
 SELECT pg_temp.ok(pg_temp.rc('d1', '{"started_at": "2027-02-08T10:00Z", "local_date": "2027-02-08", "calories": 310}') = 'conflict' AND (pg_temp.act('d1')).calories = 300, 'integridade: extra diferente não substitui');
-SELECT pg_temp.ok((SELECT data->'changed' = '["calories"]' AND NOT data ? 'calories' FROM public.garmin_activity_issues WHERE user_id = pg_temp.w('integra') AND summary_id = 'd1' AND kind = 'conflict'), 'integridade: extra diferente é registrado só pelo nome do campo');
+SELECT pg_temp.ok((SELECT changed = '{calories}' AND data = '{"changed": ["calories"]}' FROM public.garmin_activity_issues WHERE user_id = pg_temp.w('integra') AND summary_id = 'd1' AND kind = 'details' AND changed <> '{}'), 'integridade: extra diferente é registrado só pelo nome do campo');
 SELECT pg_temp.rc('d1', '{"started_at": "2027-02-08T09:58Z", "local_date": "2027-02-08", "activity_id": 91, "is_manual": true}');
 SELECT pg_temp.ok((SELECT started_at = '2027-02-08T09:58Z' FROM public.garmin_run_details WHERE user_id = pg_temp.w('integra')), 'detalhes: acompanham a correção do horário');
 

@@ -40,6 +40,7 @@ import { Route as AuthenticatedCorredorIndexRouteImport } from './routes/_authen
 import { Route as AuthenticatedAlunosIndexRouteImport } from './routes/_authenticated/alunos.index'
 import { Route as AuthenticatedAdminIndexRouteImport } from './routes/_authenticated/admin.index'
 import { Route as IntegracoesGarminIndisponivelRouteImport } from './routes/integracoes.garmin.indisponivel'
+import { Route as AuthenticatedResultadosRevisarRouteImport } from './routes/_authenticated/resultados_.revisar'
 import { Route as AuthenticatedCorredorOnboardingRouteImport } from './routes/_authenticated/corredor.onboarding'
 import { Route as AuthenticatedCorredorAvaliacaoRouteImport } from './routes/_authenticated/corredor.avaliacao'
 import { Route as AuthenticatedAlunosNovoRouteImport } from './routes/_authenticated/alunos.novo'
@@ -217,6 +218,12 @@ const IntegracoesGarminIndisponivelRoute =
     path: '/integracoes/garmin/indisponivel',
     getParentRoute: () => rootRouteImport,
   } as any)
+const AuthenticatedResultadosRevisarRoute =
+  AuthenticatedResultadosRevisarRouteImport.update({
+    id: '/resultados_/revisar',
+    path: '/resultados/revisar',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedCorredorOnboardingRoute =
   AuthenticatedCorredorOnboardingRouteImport.update({
     id: '/corredor/onboarding',
@@ -344,6 +351,7 @@ export interface FileRoutesByFullPath {
   '/alunos/novo': typeof AuthenticatedAlunosNovoRoute
   '/corredor/avaliacao': typeof AuthenticatedCorredorAvaliacaoRoute
   '/corredor/onboarding': typeof AuthenticatedCorredorOnboardingRoute
+  '/resultados/revisar': typeof AuthenticatedResultadosRevisarRoute
   '/integracoes/garmin/indisponivel': typeof IntegracoesGarminIndisponivelRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
   '/alunos/': typeof AuthenticatedAlunosIndexRoute
@@ -390,6 +398,7 @@ export interface FileRoutesByTo {
   '/alunos/novo': typeof AuthenticatedAlunosNovoRoute
   '/corredor/avaliacao': typeof AuthenticatedCorredorAvaliacaoRoute
   '/corredor/onboarding': typeof AuthenticatedCorredorOnboardingRoute
+  '/resultados/revisar': typeof AuthenticatedResultadosRevisarRoute
   '/integracoes/garmin/indisponivel': typeof IntegracoesGarminIndisponivelRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
   '/alunos': typeof AuthenticatedAlunosIndexRoute
@@ -439,6 +448,7 @@ export interface FileRoutesById {
   '/_authenticated/alunos/novo': typeof AuthenticatedAlunosNovoRoute
   '/_authenticated/corredor/avaliacao': typeof AuthenticatedCorredorAvaliacaoRoute
   '/_authenticated/corredor/onboarding': typeof AuthenticatedCorredorOnboardingRoute
+  '/_authenticated/resultados_/revisar': typeof AuthenticatedResultadosRevisarRoute
   '/integracoes/garmin/indisponivel': typeof IntegracoesGarminIndisponivelRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/_authenticated/alunos/': typeof AuthenticatedAlunosIndexRoute
@@ -488,6 +498,7 @@ export interface FileRouteTypes {
     | '/alunos/novo'
     | '/corredor/avaliacao'
     | '/corredor/onboarding'
+    | '/resultados/revisar'
     | '/integracoes/garmin/indisponivel'
     | '/admin/'
     | '/alunos/'
@@ -534,6 +545,7 @@ export interface FileRouteTypes {
     | '/alunos/novo'
     | '/corredor/avaliacao'
     | '/corredor/onboarding'
+    | '/resultados/revisar'
     | '/integracoes/garmin/indisponivel'
     | '/admin'
     | '/alunos'
@@ -582,6 +594,7 @@ export interface FileRouteTypes {
     | '/_authenticated/alunos/novo'
     | '/_authenticated/corredor/avaliacao'
     | '/_authenticated/corredor/onboarding'
+    | '/_authenticated/resultados_/revisar'
     | '/integracoes/garmin/indisponivel'
     | '/_authenticated/admin/'
     | '/_authenticated/alunos/'
@@ -834,6 +847,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IntegracoesGarminIndisponivelRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_authenticated/resultados_/revisar': {
+      id: '/_authenticated/resultados_/revisar'
+      path: '/resultados/revisar'
+      fullPath: '/resultados/revisar'
+      preLoaderRoute: typeof AuthenticatedResultadosRevisarRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
     '/_authenticated/corredor/onboarding': {
       id: '/_authenticated/corredor/onboarding'
       path: '/corredor/onboarding'
@@ -996,6 +1016,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedAlunosNovoRoute: typeof AuthenticatedAlunosNovoRoute
   AuthenticatedCorredorAvaliacaoRoute: typeof AuthenticatedCorredorAvaliacaoRoute
   AuthenticatedCorredorOnboardingRoute: typeof AuthenticatedCorredorOnboardingRoute
+  AuthenticatedResultadosRevisarRoute: typeof AuthenticatedResultadosRevisarRoute
   AuthenticatedAlunosIndexRoute: typeof AuthenticatedAlunosIndexRoute
   AuthenticatedCorredorIndexRoute: typeof AuthenticatedCorredorIndexRoute
   AuthenticatedCorredorPlanilhaNovaRoute: typeof AuthenticatedCorredorPlanilhaNovaRoute
@@ -1019,6 +1040,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedAlunosNovoRoute: AuthenticatedAlunosNovoRoute,
   AuthenticatedCorredorAvaliacaoRoute: AuthenticatedCorredorAvaliacaoRoute,
   AuthenticatedCorredorOnboardingRoute: AuthenticatedCorredorOnboardingRoute,
+  AuthenticatedResultadosRevisarRoute: AuthenticatedResultadosRevisarRoute,
   AuthenticatedAlunosIndexRoute: AuthenticatedAlunosIndexRoute,
   AuthenticatedCorredorIndexRoute: AuthenticatedCorredorIndexRoute,
   AuthenticatedCorredorPlanilhaNovaRoute:

@@ -14,14 +14,14 @@ const mainCoach = [
   { title: "Dashboard", url: "/dashboard", icon: LayoutDashboard, match: (p: string) => p === "/dashboard" || p.startsWith("/dashboard/") },
   { title: "Alunos", url: "/alunos", icon: Users, match: (p: string) => p === "/alunos" || p.startsWith("/alunos/") },
   { title: "Calendário", url: "/calendario", icon: CalendarDays, match: (p: string) => p === "/calendario" },
-  { title: "Resultados", url: "/resultados", icon: ChartNoAxesColumn, match: (p: string) => p === "/resultados" },
+  { title: "Resultados", url: "/resultados", icon: ChartNoAxesColumn, match: (p: string) => p.startsWith("/resultados") },
   { title: "Minha marca", url: "/minha-marca", icon: Palette, match: (p: string) => p === "/minha-marca" || p.startsWith("/minha-marca/") },
 ];
 const mainRunner = [
   { title: "Visão geral", url: "/corredor", icon: LayoutDashboard, match: (p: string) => p === "/corredor" },
   { title: "Minha planilha", url: "/corredor/planilha", icon: BookOpen, match: (p: string) => p === "/corredor/planilha" },
   { title: "Calendário", url: "/calendario", icon: CalendarDays, match: (p: string) => p === "/calendario" },
-  { title: "Resultados", url: "/resultados", icon: ChartNoAxesColumn, match: (p: string) => p === "/resultados" },
+  { title: "Resultados", url: "/resultados", icon: ChartNoAxesColumn, match: (p: string) => p.startsWith("/resultados") },
   { title: "Minha avaliação", url: "/corredor/avaliacao", icon: Target, match: (p: string) => p === "/corredor/avaliacao" },
   { title: "Nova planilha", url: "/corredor/planilha/nova", icon: RefreshCw, match: (p: string) => p === "/corredor/planilha/nova" },
 ];

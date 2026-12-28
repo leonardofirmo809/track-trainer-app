@@ -4,7 +4,8 @@
 -- A Garmin não informa quando uma atividade mudou. O único sinal documentado é
 -- "manual": só existe na atividade criada ou editada à mão no Garmin Connect, ou seja,
 -- depois da versão do relógio. Fora disso não há como saber qual versão é a mais nova:
--- fica a que já está gravada, e a outra é registrada em garmin_activity_issues.
+-- ficam as duas (a gravada e a outra em garmin_activity_issues) até alguém decidir.
+-- O que vale para os indicadores está na visão garmin_runs.
 
 -- ── 1. Identidade e composição ──────────────────────────────────────────────
 ALTER TABLE public.garmin_activities
@@ -25,16 +26,18 @@ CREATE TABLE public.garmin_activity_issues (
   created_at       timestamptz NOT NULL DEFAULT now(),
   user_id          uuid        NOT NULL,
   summary_id       text        NOT NULL,
-  -- conflict = chegou outra versão e não dá para saber qual é a mais nova (está em data);
-  -- replaced = versão do relógio trocada pela editada (a anterior está em data; 30 dias);
+  -- conflict = outra versão, e não dá para saber qual é a mais nova (está em data);
+  -- replaced = versão do relógio de uma corrida editada à mão (está em data; 30 dias);
   -- overlap  = outra corrida no mesmo horário, talvez a mesma gravada em dois aparelhos;
-  -- details  = chegaram detalhes diferentes e tão completos quanto os gravados.
+  -- details  = só os dados extras ou os detalhes são diferentes; não muda indicador.
   kind             text        NOT NULL CHECK (kind IN ('conflict', 'replaced', 'overlap', 'details')),
   other_summary_id text        NOT NULL DEFAULT '',
-  -- Só os dados básicos da outra versão e, em changed, o nome dos campos diferentes.
-  -- Nunca detalhes, trajeto ou nome.
+  -- Só os dados básicos da outra versão; nunca detalhes, trajeto ou nome.
   data             jsonb       NOT NULL DEFAULT '{}'
                                CHECK (jsonb_typeof(data) = 'object' AND octet_length(data::text) <= 1000),
+  -- Nome dos campos diferentes, sem os valores.
+  changed          text[]      NOT NULL DEFAULT '{}',
+  state            text        NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'later', 'resolved')),
   UNIQUE (user_id, summary_id, kind, other_summary_id, data),
   FOREIGN KEY (user_id, summary_id)
     REFERENCES public.garmin_activities (user_id, summary_id) ON DELETE CASCADE
@@ -42,7 +45,67 @@ CREATE TABLE public.garmin_activity_issues (
 CREATE INDEX garmin_activity_issues_created_at ON public.garmin_activity_issues (created_at);
 ALTER TABLE public.garmin_activity_issues ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.garmin_activity_issues FROM PUBLIC, anon, authenticated, service_role;
-GRANT SELECT, INSERT, DELETE ON public.garmin_activity_issues TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.garmin_activity_issues TO service_role;
+
+-- O que uma pessoa decidiu sobre a corrida. Fica fora de garmin_activities: o que veio
+-- da Garmin não muda, e um aviso novo não desfaz a decisão.
+CREATE TABLE public.garmin_run_choices (
+  user_id    uuid    NOT NULL,
+  summary_id text    NOT NULL,
+  -- Fora dos indicadores, sem apagar.
+  discarded  boolean NOT NULL DEFAULT false,
+  -- A versão escolhida, com os mesmos campos de garmin_activity_issues.data.
+  version    jsonb   CHECK (jsonb_typeof(version) = 'object' AND octet_length(version::text) <= 1000),
+  PRIMARY KEY (user_id, summary_id),
+  FOREIGN KEY (user_id, summary_id)
+    REFERENCES public.garmin_activities (user_id, summary_id) ON DELETE CASCADE
+);
+ALTER TABLE public.garmin_run_choices ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.garmin_run_choices FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.garmin_run_choices TO service_role;
+
+-- As corridas como valem para os indicadores. É daqui que as telas leem.
+--
+-- Entre versões sem ordem conhecida, e enquanto ninguém escolhe, vale a editada à mão;
+-- se empatar, a de menor distância e depois a de menor duração. É uma regra provisória:
+-- não depende de qual chegou primeiro e não aumenta o volume do atleta.
+CREATE VIEW public.garmin_runs WITH (security_invoker = true) AS
+SELECT a.user_id, a.summary_id,
+  COALESCE(v.data->>'activity_type', a.activity_type) AS activity_type,
+  COALESCE((v.data->>'started_at')::timestamptz, a.started_at) AS started_at,
+  COALESCE((v.data->>'local_date')::date, a.local_date) AS local_date,
+  COALESCE((v.data->>'duration_seconds')::integer, a.duration_seconds) AS duration_seconds,
+  COALESCE((v.data->>'distance_meters')::numeric, a.distance_meters) AS distance_meters,
+  COALESCE((v.data->>'avg_heart_rate')::smallint, a.avg_heart_rate) AS avg_heart_rate,
+  COALESCE((v.data->>'utc_offset_seconds')::integer, a.utc_offset_seconds) AS utc_offset_seconds,
+  COALESCE((v.data->>'is_manual')::boolean, a.is_manual) AS is_manual,
+  a.device_name,
+  a.counted AND NOT COALESCE(c.discarded, false) AS counted,
+  COALESCE(c.discarded, false) AS discarded,
+  l.summary_id IS NOT NULL AS linked,
+  l.workout_ref, l.planned, l.is_manual AS link_manual
+FROM public.garmin_activities a
+LEFT JOIN public.garmin_run_choices c ON c.user_id = a.user_id AND c.summary_id = a.summary_id
+LEFT JOIN public.garmin_run_links l ON l.user_id = a.user_id AND l.summary_id = a.summary_id
+LEFT JOIN LATERAL (
+  SELECT x.data FROM (
+    SELECT i.data,
+      ROW(NOT (i.data->>'is_manual')::boolean,
+        COALESCE((i.data->>'distance_meters')::numeric, a.distance_meters, 1e9),
+        COALESCE((i.data->>'duration_seconds')::integer, a.duration_seconds),
+        COALESCE((i.data->>'started_at')::timestamptz, a.started_at),
+        COALESCE((i.data->>'avg_heart_rate')::integer, a.avg_heart_rate::integer, 0),
+        COALESCE(i.data->>'activity_type', a.activity_type)) AS rank
+    FROM public.garmin_activity_issues i
+    WHERE i.user_id = a.user_id AND i.summary_id = a.summary_id
+      AND i.kind = 'conflict' AND i.state <> 'resolved') x
+  WHERE x.rank < ROW(NOT a.is_manual, COALESCE(a.distance_meters, 1e9), a.duration_seconds,
+    a.started_at, COALESCE(a.avg_heart_rate::integer, 0), a.activity_type)
+  ORDER BY x.rank LIMIT 1
+) p ON c.version IS NULL
+LEFT JOIN LATERAL (SELECT COALESCE(c.version, p.data) AS data) v ON true;
+REVOKE ALL ON public.garmin_runs FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON public.garmin_runs TO service_role;
 
 -- ── 3. Receber uma corrida ──────────────────────────────────────────────────
 -- _run usa os nomes das colunas. Devolve: saved, updated, duplicate, stale, conflict
@@ -51,7 +114,7 @@ CREATE FUNCTION public.garmin_receive_activity(_user uuid, _run jsonb) RETURNS t
 LANGUAGE plpgsql SET search_path = '' AS $$
 DECLARE
   _basic constant text[] := ARRAY['activity_type', 'started_at', 'local_date', 'duration_seconds',
-    'distance_meters', 'avg_heart_rate', 'utc_offset_seconds'];
+    'distance_meters', 'avg_heart_rate', 'utc_offset_seconds', 'is_manual'];
   _extra constant text[] := ARRAY['max_heart_rate', 'max_speed', 'avg_cadence', 'max_cadence',
     'elevation_gain', 'elevation_loss', 'calories', 'steps', 'device_name'];
   _changed text[];
@@ -64,6 +127,7 @@ DECLARE
   _result text;
   _parent text;
   _keep_parent boolean;
+  _pinned boolean;
 BEGIN
   PERFORM 1 FROM public.garmin_consents
    WHERE user_id = _user AND purpose = 'activities' AND revoked_at IS NULL FOR UPDATE;
@@ -101,18 +165,33 @@ BEGIN
     _o := to_jsonb(_old);
     -- Campo que falta de um lado não é diferença: é uma atualização parcial.
     SELECT COALESCE(array_agg(k), '{}') INTO _changed FROM unnest(_basic || _extra) k
-     WHERE _o->>k IS NOT NULL AND _n->>k IS NOT NULL AND _o->k <> _n->k;
+     WHERE k <> 'is_manual' AND _o->>k IS NOT NULL AND _n->>k IS NOT NULL AND _o->k <> _n->k;
     _differs := _changed <> '{}';
-    IF _differs AND _old.is_manual = _new.is_manual THEN
-      INSERT INTO public.garmin_activity_issues (user_id, summary_id, kind, data)
-      SELECT _user, _old.summary_id, 'conflict', jsonb_object_agg(k, _n->k) || jsonb_build_object('changed', _changed) FROM unnest(_basic) k
+    _pinned := EXISTS (SELECT 1 FROM public.garmin_run_choices
+      WHERE user_id = _user AND summary_id = _old.summary_id AND version IS NOT NULL);
+    -- Com uma versão já escolhida por alguém, nem a editada entra sozinha: vira pergunta.
+    IF _differs AND (_old.is_manual = _new.is_manual OR (_pinned AND _new.is_manual)) THEN
+      INSERT INTO public.garmin_activity_issues (user_id, summary_id, kind, data, changed)
+      SELECT _user, _old.summary_id, CASE WHEN _changed && _basic THEN 'conflict' ELSE 'details' END,
+        CASE WHEN _changed && _basic THEN jsonb_object_agg(k, _n->k) ELSE jsonb_build_object('changed', _changed) END, _changed
+      FROM unnest(_basic) k
       ON CONFLICT DO NOTHING;
-      RETURN 'conflict';
+      -- Uma versão que já era conhecida não é novidade, nem reabre o que foi resolvido.
+      RETURN CASE WHEN FOUND THEN 'conflict' ELSE 'duplicate' END;
+    END IF;
+    IF _differs THEN
+      -- A do relógio é sempre anterior à editada, chegue antes ou depois dela.
+      INSERT INTO public.garmin_activity_issues (user_id, summary_id, kind, data, changed)
+      SELECT _user, _old.summary_id, 'replaced',
+        jsonb_object_agg(k, CASE WHEN _new.is_manual THEN _o->k ELSE _n->k END), _changed
+      FROM unnest(_basic) k
+      ON CONFLICT DO NOTHING;
     END IF;
     IF _differs AND _new.is_manual THEN
-      INSERT INTO public.garmin_activity_issues (user_id, summary_id, kind, data)
-      SELECT _user, _old.summary_id, 'replaced', jsonb_object_agg(k, _o->k) || jsonb_build_object('changed', _changed) FROM unnest(_basic) k
-      ON CONFLICT DO NOTHING;
+      -- Versões do relógio que esperavam decisão: a editada é posterior a todas.
+      UPDATE public.garmin_activity_issues SET kind = 'replaced', created_at = now()
+       WHERE user_id = _user AND summary_id = _old.summary_id
+         AND kind = 'conflict' AND state <> 'resolved' AND data->'is_manual' = 'false';
       _row := jsonb_populate_record(NULL::public.garmin_activities, _o || jsonb_strip_nulls(_n));
       _result := 'updated';
     ELSE
@@ -285,7 +364,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   FROM public.company_members m
   JOIN public.students s ON s.company_id = m.company_id AND s.user_id IS NOT NULL AND s.user_id <> _viewer
   JOIN public.garmin_connections c ON c.user_id = s.user_id AND c.status = 'connected'
-  JOIN public.garmin_activities a ON a.user_id = s.user_id AND a.local_date >= _since AND a.counted
+  JOIN public.garmin_runs a ON a.user_id = s.user_id AND a.local_date >= _since AND a.counted
   WHERE m.user_id = _viewer AND public.garmin_user_can_view(_viewer, s.user_id, 'activities')
   ORDER BY a.started_at DESC LIMIT 200
 $$;

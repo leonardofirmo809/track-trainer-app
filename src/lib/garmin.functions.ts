@@ -374,7 +374,7 @@ export const getGarminRuns = createServerFn({ method: "GET" })
     const since = new Date(Date.now() - RUNS_DAYS * 86_400_000).toISOString().slice(0, 10);
     const device = await maySeeDevice(userId, athleteId);
     const { data: rows, error } = await db
-      .from("garmin_activities")
+      .from("garmin_runs")
       .select(
         "summary_id, local_date, duration_seconds, distance_meters, avg_heart_rate, is_manual, device_name",
       )

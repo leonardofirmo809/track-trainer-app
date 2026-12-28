@@ -8,7 +8,6 @@ SET LOCAL lock_timeout = '5s';
 DROP FUNCTION public.garmin_receive_activity(uuid, jsonb);
 DROP FUNCTION public.garmin_receive_run_details(uuid, timestamptz, jsonb);
 DROP FUNCTION public.garmin_details_size(jsonb);
-DROP TABLE public.garmin_activity_issues;
 
 CREATE OR REPLACE FUNCTION public.garmin_link_run(
   _user uuid, _summary_id text, _ref text, _planned jsonb, _by uuid, _manual boolean)
@@ -53,6 +52,9 @@ BEGIN
   RETURN NULL;
 END $$;
 
+DROP VIEW public.garmin_runs;
+DROP TABLE public.garmin_run_choices;
+DROP TABLE public.garmin_activity_issues;
 ALTER TABLE public.garmin_activities DROP COLUMN activity_id, DROP COLUMN is_parent,
   DROP COLUMN parent_summary_id, DROP COLUMN counted;
 COMMIT;

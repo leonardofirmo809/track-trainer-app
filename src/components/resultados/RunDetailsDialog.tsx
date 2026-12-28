@@ -58,7 +58,7 @@ export function RunDetailsDialog({
           <GarminCredit devices={[run.device]} />
           <DialogDescription>{runText(run)}</DialogDescription>
         </DialogHeader>
-        <RunLinkSection studentId={studentId} run={run} />
+        <RunLinkSection studentId={studentId} run={run} onDiscarded={onClose} />
         {isPending ? (
           <p className="text-sm text-muted-foreground">Carregando…</p>
         ) : isError ? (

@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { useDecide, useRefreshRuns } from "@/components/revisao/use-run-review";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -34,8 +35,18 @@ const PACE_VERDICT = {
 };
 
 /** O treino previsto desta corrida, com a comparação e a troca do vínculo. */
-export function RunLinkSection({ studentId, run }: { studentId: string; run: CompletedRun }) {
-  const qc = useQueryClient();
+export function RunLinkSection({
+  studentId,
+  run,
+  onDiscarded,
+}: {
+  studentId: string;
+  run: CompletedRun;
+  /** Com isto, quem pode tem também a opção de não contar a corrida. */
+  onDiscarded?: () => void;
+}) {
+  const refresh = useRefreshRuns();
+  const { decide, done } = useDecide();
   const { data, isPending, isError } = useRunLink(studentId, run.id);
   const [changing, setChanging] = useState(false);
   const [choice, setChoice] = useState("");
@@ -44,8 +55,8 @@ export function RunLinkSection({ studentId, run }: { studentId: string; run: Com
   async function save(ref: string | null) {
     setBusy(true);
     try {
-      await setRunLink({ data: { studentId, runId: run.id, ref } });
-      toast.success(ref ? "Corrida ligada ao treino." : "Marcada como atividade extra.");
+      const { id } = await setRunLink({ data: { studentId, runId: run.id, ref } });
+      done(studentId, id, ref ? "Corrida ligada ao treino." : "Marcada como atividade extra.");
       setChanging(false);
       setChoice("");
     } catch (e) {
@@ -54,9 +65,18 @@ export function RunLinkSection({ studentId, run }: { studentId: string; run: Com
       );
     } finally {
       setBusy(false);
-      for (const key of ["run-link", "calendar", "training-results"])
-        void qc.invalidateQueries({ queryKey: [key, studentId] });
+      refresh(studentId);
     }
+  }
+  async function discard() {
+    setBusy(true);
+    const ok = await decide(
+      studentId,
+      { kind: "run", decision: "discard", runId: run.id },
+      "A corrida não conta mais nos resultados.",
+    );
+    setBusy(false);
+    if (ok) onDiscarded?.();
   }
 
   if (isPending) return null;
@@ -168,6 +188,17 @@ export function RunLinkSection({ studentId, run }: { studentId: string; run: Com
             </Button>
           )}
         </div>
+      )}
+      {onDiscarded && data.mayDiscard && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="-ml-3 text-muted-foreground"
+          disabled={busy}
+          onClick={() => void discard()}
+        >
+          Não contar esta corrida
+        </Button>
       )}
     </section>
   );

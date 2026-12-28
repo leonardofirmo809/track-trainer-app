@@ -75,7 +75,7 @@ export const advanceWorkout = createServerFn({ method: "POST" })
     const past = data.to < today && data.to >= addDays(today, -RUN_LOOKBACK_DAYS);
     if (past) {
       const { data: runs, error: runsError } = await db
-        .from("garmin_activities")
+        .from("garmin_runs")
         .select("summary_id")
         .eq("user_id", userId)
         .eq("counted", true)

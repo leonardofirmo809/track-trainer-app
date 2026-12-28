@@ -24,6 +24,7 @@ import {
   collectGarminUserIds,
   handleGarminWebhook,
   isGarminWebhookKey,
+  type GarminReceived,
 } from "../../src/lib/garmin-webhook.server.ts";
 import type { GarminRun } from "../../src/lib/garmin-activities.ts";
 import type { RunDetails } from "../../src/lib/garmin-run-details.ts";
@@ -45,25 +46,30 @@ async function setup() {
   });
   const memory = createGarminMemoryStore();
   const calls: string[] = [];
-  const control: { fail?: Fail; saveFails?: boolean } = {};
+  const control: { fail?: Fail; saveFails?: boolean; badRun?: string } = {};
   const saved: { userId: string; run: GarminRun }[] = [];
   const savedDetails: { userId: string; startedAt: string; details: RunDetails }[] = [];
   const deps = {
     config: await loadGarminConfig(env),
     store: memory.store,
     activities: {
-      async save(userId: string, run: GarminRun) {
-        if (control.saveFails) throw new Error("banco fora do ar");
+      // As regras de versão são do banco: scripts/verify-garmin-results.mjs.
+      async receive(userId: string, run: GarminRun): Promise<GarminReceived> {
+        if (control.saveFails || run.summaryId === control.badRun)
+          throw new Error("banco fora do ar");
+        if (saved.some((s) => s.userId === userId && s.run.summaryId === run.summaryId))
+          return "duplicate";
         saved.push({ userId, run });
-        return true;
+        return "saved";
       },
-      async saveExtras() {
-        return true;
-      },
-      async saveDetails(userId: string, startedAt: string, details: RunDetails) {
+      async receiveDetails(
+        userId: string,
+        startedAt: string,
+        details: RunDetails,
+      ): Promise<GarminReceived> {
         if (control.saveFails) throw new Error("banco fora do ar");
         savedDetails.push({ userId, startedAt, details });
-        return true;
+        return "saved";
       },
     },
     sleep: () => new Promise<void>((r) => setTimeout(r, 1)),
@@ -552,6 +558,14 @@ test("a notice says why something was not used, even when the answer is 200", as
     status: 200,
     handled: 1,
     skipped: { other_sport: 1, not_allowed: 2, unknown_athlete: 1 },
+  });
+  // A mesma entrega de novo, e uma corrida com problema que não segura as outras.
+  t.control.badRun = "8";
+  const retry = [run("a", "1"), run("a", "8"), run("a", "9")];
+  assert.deepEqual(await tallyOf("activities", { activities: retry }), {
+    status: 503,
+    handled: 1,
+    skipped: { duplicate: 1, error: 1 },
   });
   // "a" só aceitou as corridas, não os detalhes.
   const detail = (user: string, samples: object[]) => ({

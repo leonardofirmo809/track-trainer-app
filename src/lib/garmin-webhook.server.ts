@@ -33,7 +33,9 @@ const isKind = (kind: string): kind is GarminWebhookKind =>
 /**
  * Por que algo de um aviso não foi aproveitado. unknown_athlete = nenhuma conta
  * conectada; not_allowed = sem conexão ativa, permissão ou aceite; other_sport = não é
- * corrida; unusable = detalhe de outro esporte ou sem amostras.
+ * corrida; unusable = detalhe de outro esporte ou sem amostras; duplicate = nada mudou;
+ * stale = versão anterior à gravada; conflict = não dá para saber qual é a mais nova,
+ * fica a gravada (ver garmin_activity_issues).
  */
 export type GarminSkipReason =
   | "too_large"
@@ -43,6 +45,9 @@ export type GarminSkipReason =
   | "unusable"
   | "unknown_athlete"
   | "not_allowed"
+  | "duplicate"
+  | "stale"
+  | "conflict"
   | "error";
 export type GarminTally = {
   /** Corridas, detalhes ou atletas atendidos. */
@@ -61,14 +66,25 @@ export type GarminNotice = GarminTally & {
   durationMs: number;
 };
 
+/** not_allowed = o atleta retirou o consentimento. */
+export type GarminReceived =
+  | "saved"
+  | "updated"
+  | "duplicate"
+  | "stale"
+  | "conflict"
+  | "not_allowed";
 export type GarminWebhookDeps = GarminSessionDeps & {
+  /** Atômicos e seguros de repetir, em qualquer ordem. */
   activities: {
-    /** false se o atleta retirou o consentimento. Repetir só atualiza. */
-    save(userId: string, run: GarminRun): Promise<boolean>;
-    /** Estes dois não gravam nada sem o aceite dos detalhes. */
-    saveExtras(userId: string, run: GarminRun): Promise<boolean>;
-    saveDetails(userId: string, startedAt: string, details: RunDetails): Promise<boolean>;
+    /** Os dados extras só são gravados com o aceite dos detalhes. */
+    receive(userId: string, run: GarminRun): Promise<GarminReceived>;
+    receiveDetails(userId: string, startedAt: string, details: RunDetails): Promise<GarminReceived>;
   };
+};
+const count = (tally: GarminTally, result: GarminReceived) => {
+  if (result === "saved" || result === "updated") tally.handled++;
+  else skip(tally, result);
 };
 
 const reply = (status: number) =>
@@ -199,30 +215,37 @@ async function receiveRuns(
   for (const run of runs)
     byAthlete.set(run.garminUserId, [...(byAthlete.get(run.garminUserId) ?? []), run]);
   let failed = 0;
+  const fail = (e: unknown, runs = 1) => {
+    failed++;
+    skip(tally, "error", runs);
+    console.error(
+      "[Garmin] webhook activities:",
+      e instanceof Error ? e.message : "erro desconhecido",
+    );
+  };
   for (const [garminUserId, own] of byAthlete) {
-    let saved = 0;
+    let userId: string | null;
     try {
-      const userId = await deps.store.findUserByGarminId(garminUserId);
+      userId = await deps.store.findUserByGarminId(garminUserId);
       if (!userId) {
         skip(tally, "unknown_athlete", own.length);
         continue;
       }
-      if (await isGarminSyncAllowed(deps.store, userId, "activities"))
-        for (const run of own) {
-          if (!(await deps.activities.save(userId, run))) break;
-          await deps.activities.saveExtras(userId, run);
-          saved++;
-        }
-      skip(tally, "not_allowed", own.length - saved);
+      if (!(await isGarminSyncAllowed(deps.store, userId, "activities"))) {
+        skip(tally, "not_allowed", own.length);
+        continue;
+      }
     } catch (e) {
-      failed++;
-      skip(tally, "error", own.length - saved);
-      console.error(
-        "[Garmin] webhook activities:",
-        e instanceof Error ? e.message : "erro desconhecido",
-      );
+      fail(e, own.length);
+      continue;
     }
-    tally.handled += saved;
+    // Uma corrida com problema não impede as outras; o 503 faz a Garmin repetir todas.
+    for (const run of own)
+      try {
+        count(tally, await deps.activities.receive(userId, run));
+      } catch (e) {
+        fail(e);
+      }
   }
   return reply(failed ? 503 : 200);
 }
@@ -246,11 +269,8 @@ async function receiveDetails(
     try {
       const userId = await deps.store.findUserByGarminId(d.garminUserId);
       if (!userId) skip(tally, "unknown_athlete");
-      else if (
-        (await isGarminSyncAllowed(deps.store, userId, "activity_details")) &&
-        (await deps.activities.saveDetails(userId, d.startedAt, d.details))
-      )
-        tally.handled++;
+      else if (await isGarminSyncAllowed(deps.store, userId, "activity_details"))
+        count(tally, await deps.activities.receiveDetails(userId, d.startedAt, d.details));
       else skip(tally, "not_allowed");
     } catch (e) {
       failed++;

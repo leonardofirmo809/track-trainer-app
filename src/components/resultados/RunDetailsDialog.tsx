@@ -17,14 +17,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  runDateLabel,
-  runKm,
-  runText,
-  runTimeLabel,
-  runTypeLabel,
-  type CompletedRun,
-} from "@/lib/garmin-activities";
+import { runDateLabel, runKm, runText, runTimeLabel, runTypeLabel } from "@/lib/garmin-activities";
+import type { CompletedRun } from "@/lib/completed-run";
 import { RunLinkSection, useRunLink } from "@/components/resultados/RunLinkSection";
 import { CURVES, paceSeconds, type Curve, type RunDetails } from "@/lib/garmin-run-details";
 import { GarminCredit } from "@/components/garmin-credit";

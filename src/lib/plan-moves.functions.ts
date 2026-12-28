@@ -78,6 +78,7 @@ export const advanceWorkout = createServerFn({ method: "POST" })
         .from("garmin_activities")
         .select("summary_id")
         .eq("user_id", userId)
+        .eq("counted", true)
         .eq("local_date", data.to)
         .limit(1);
       if (runsError) throw new Response("Erro ao carregar as corridas.", { status: 500 });

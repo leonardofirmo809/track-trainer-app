@@ -4,11 +4,17 @@
 // descreve o envelope do aviso; por isso a corrida é reconhecida pelos próprios
 // campos, em qualquer nível, e o resto do corpo é ignorado.
 import { planDateFor } from "./garmin-workout.ts";
+import type { CompletedRun } from "./completed-run.ts";
 import { movedDate, type PlanMove } from "./plan-moves.ts";
 
 export type GarminRun = {
   garminUserId: string;
   summaryId: string;
+  /** A atividade no Garmin Connect; nulo se não couber num número exato. */
+  activityId: number | null;
+  /** Atividade composta: a principal, ou o resumo da principal de que esta é parte. */
+  isParent: boolean;
+  parentSummaryId: string | null;
   type: string;
   startedAt: string;
   localDate: string;
@@ -87,6 +93,14 @@ export function collectGarminRuns(
       out.runs.push({
         garminUserId: v.userId,
         summaryId: v.summaryId,
+        activityId: Number.isSafeInteger(v.activityId) ? v.activityId : null,
+        isParent: v.isParent === true,
+        parentSummaryId:
+          isText(v.parentSummaryId) &&
+          v.parentSummaryId.length <= 200 &&
+          v.parentSummaryId !== v.summaryId
+            ? v.parentSummaryId
+            : null,
         type: v.activityType.slice(0, 60),
         startedAt: new Date(v.startTimeInSeconds * 1000).toISOString(),
         localDate: new Date((v.startTimeInSeconds + (offset ?? 0)) * 1000)
@@ -111,20 +125,6 @@ export function collectGarminRuns(
   return out;
 }
 
-export type CompletedRun = {
-  id: string;
-  date: string;
-  durationSeconds: number;
-  distanceMeters: number | null;
-  avgHeartRate: number | null;
-  manual: boolean;
-  /** Modelo do relógio; nulo quando não veio ou quem vê não pode saber. */
-  device?: string | null;
-  /** Na tela Resultados, quando quem vê pode saber. */
-  startedAt?: string;
-  utcOffset?: number | null;
-  type?: string;
-};
 export type PlannedRun = {
   type: string;
   minutes: number | null;

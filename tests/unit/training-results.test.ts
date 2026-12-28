@@ -19,7 +19,7 @@ import {
   type Prescribed,
   type SavedLink,
 } from "../../src/lib/training-match.ts";
-import type { CompletedRun } from "../../src/lib/garmin-activities.ts";
+import type { CompletedRun } from "../../src/lib/completed-run.ts";
 
 const run = (id: string, date: string, meters: number | null = 5000) => ({
   id,
@@ -164,6 +164,32 @@ test("a run is linked by itself only when there is no doubt", () => {
   const again = match({ ...base, runs: [run("1", "2026-12-21")] });
   const saved = again.created.map(({ runId, item }) => ({ runId, ref: item.ref, planned: item }));
   assert.equal(match({ ...base, runs: [run("1", "2026-12-21")], links: saved }).created.length, 0);
+});
+
+test("a second run that also fits puts an automatic link in doubt, whatever came first", () => {
+  const planned = {
+    date: "2026-12-21",
+    name: "Treino A",
+    minutes: 30,
+    meters: 5000,
+    measure: "time" as const,
+  };
+  const ref = "plan:10km:2026-12-21:A";
+  const auto = { runId: "1", ref, planned, manual: false };
+  const both = [run("1", "2026-12-21"), run("2", "2026-12-21")];
+  const refs = (runs: CompletedRun[], links: SavedLink[]) => {
+    const result = match({ ...base, runs, links });
+    assert.equal(result.created.length, 0);
+    return result.runs.map((r) => r.ref);
+  };
+  assert.deepEqual(refs(both, [auto]), [null, null]);
+  assert.deepEqual(refs([...both].reverse(), [auto]), [null, null]);
+  assert.equal(statuses(build({ ...base, runs: both, links: [auto] }))["2026-12-21"], "review");
+  assert.deepEqual(refs(both, [{ ...auto, manual: true }]), [ref, null], "a escolha vale");
+  const extra = { runId: "2", ref: null, planned: null, manual: true };
+  assert.deepEqual(refs(both, [auto, extra]), [ref, "none"], "respondido, o automático volta");
+  const jog = { ...run("2", "2026-12-21", 800), durationSeconds: 300 };
+  assert.deepEqual(refs([both[0], jog], [auto]), [ref, null], "trote curto não gera dúvida");
 });
 
 test("a link survives moving the workout, applying the plan and a new cycle", () => {

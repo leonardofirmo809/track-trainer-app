@@ -34,6 +34,9 @@ test("runs are found under any envelope, without location", () => {
       {
         garminUserId: "garmin-a",
         summaryId: "x153a9f3-5a9478d4-6",
+        activityId: 5001968355,
+        isParent: false,
+        parentSummaryId: null,
         type: "RUNNING",
         startedAt: "2017-12-02T17:02:06.000Z",
         localDate: "2017-12-02",
@@ -56,6 +59,22 @@ test("runs are found under any envelope, without location", () => {
       },
     ]);
   }
+});
+
+test("a composite activity keeps how its parts relate", () => {
+  const { runs } = collectGarminRuns([
+    { ...activity, summaryId: "p", isParent: true },
+    { ...activity, summaryId: "c", parentSummaryId: "p" },
+    { ...activity, summaryId: "x", parentSummaryId: "x", activityId: 2 ** 60 },
+  ]);
+  assert.deepEqual(
+    runs.map((r) => [r.summaryId, r.isParent, r.parentSummaryId, r.activityId]),
+    [
+      ["p", true, null, 5001968355],
+      ["c", false, "p", 5001968355],
+      ["x", false, null, null],
+    ],
+  );
 });
 
 test("a late run counts on the watch's day, not the UTC day", () => {

@@ -379,6 +379,7 @@ export const getGarminRuns = createServerFn({ method: "GET" })
         "summary_id, local_date, duration_seconds, distance_meters, avg_heart_rate, is_manual, device_name",
       )
       .eq("user_id", athleteId)
+      .eq("counted", true)
       .gte("local_date", since)
       .order("started_at", { ascending: false });
     if (error) throw new Response("Erro ao carregar as corridas.", { status: 500 });

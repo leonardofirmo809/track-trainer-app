@@ -3,7 +3,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { GarminSealedTokens, GarminStore } from "./garmin-oauth.server.ts";
 import type { GarminLiveConnection, GarminSessionStore } from "./garmin-session.server.ts";
-import type { GarminNotice, GarminWebhookDeps } from "./garmin-webhook.server.ts";
+import type { GarminNotice, GarminReceived, GarminWebhookDeps } from "./garmin-webhook.server.ts";
 import type { GarminSendStatus, GarminSendStore } from "./garmin-workout-send.server.ts";
 import { GARMIN_CONSENT_VERSION, type GarminPurpose } from "./garmin-consent.ts";
 
@@ -372,39 +372,45 @@ export function createGarminSendStore(db: Db): GarminSendStore {
 
 export function createGarminActivityStore(db: Db): GarminWebhookDeps["activities"] {
   return {
-    async save(userId, run) {
-      const { data, error } = await db.rpc("garmin_save_activity", {
+    async receive(userId, run) {
+      const { extras } = run;
+      const { data, error } = await db.rpc("garmin_receive_activity", {
         _user: userId,
-        _summary_id: run.summaryId,
-        _type: run.type,
-        _started_at: run.startedAt,
-        _local_date: run.localDate,
-        _duration: run.durationSeconds,
-        _distance: run.distanceMeters,
-        _heart_rate: run.avgHeartRate,
-        _manual: run.manual,
-        _offset: run.utcOffset,
+        _run: {
+          summary_id: run.summaryId,
+          activity_id: run.activityId,
+          is_parent: run.isParent,
+          parent_summary_id: run.parentSummaryId,
+          activity_type: run.type,
+          started_at: run.startedAt,
+          local_date: run.localDate,
+          utc_offset_seconds: run.utcOffset,
+          duration_seconds: run.durationSeconds,
+          distance_meters: run.distanceMeters,
+          avg_heart_rate: run.avgHeartRate,
+          is_manual: run.manual,
+          max_heart_rate: extras.maxHeartRate,
+          max_speed: extras.maxSpeed,
+          avg_cadence: extras.avgCadence,
+          max_cadence: extras.maxCadence,
+          elevation_gain: extras.elevationGain,
+          elevation_loss: extras.elevationLoss,
+          calories: extras.calories,
+          steps: extras.steps,
+          device_name: extras.device,
+        },
       });
       check("gravar corrida", error);
-      return data === true;
+      return data as GarminReceived;
     },
-    async saveExtras(userId, run) {
-      const { data, error } = await db.rpc("garmin_save_run_extras", {
-        _user: userId,
-        _summary_id: run.summaryId,
-        _extras: run.extras,
-      });
-      check("gravar dados extras da corrida", error);
-      return data === true;
-    },
-    async saveDetails(userId, startedAt, details) {
-      const { data, error } = await db.rpc("garmin_save_run_details", {
+    async receiveDetails(userId, startedAt, details) {
+      const { data, error } = await db.rpc("garmin_receive_run_details", {
         _user: userId,
         _started_at: startedAt,
         _details: details,
       });
       check("gravar detalhes da corrida", error);
-      return data === true;
+      return data as GarminReceived;
     },
   };
 }
@@ -424,8 +430,15 @@ export async function saveGarminNotice(db: Db, notice: GarminNotice) {
 export async function deleteOldGarminLogs(db: Db, before: string) {
   const notices = await db.from("garmin_webhook_log").delete().lt("received_at", before);
   const sends = await db.from("garmin_send_log").delete().lt("created_at", before);
+  // A versão trocada pela editada; as outras inconsistências esperam análise.
+  const replaced = await db
+    .from("garmin_activity_issues")
+    .delete()
+    .eq("kind", "replaced")
+    .lt("created_at", before);
   check("limpar avisos antigos", notices.error);
   check("limpar tentativas antigas", sends.error);
+  check("limpar versões antigas", replaced.error);
 }
 
 /** Aceite dos detalhes por quem já está conectado. Aceitar de novo não muda nada. */

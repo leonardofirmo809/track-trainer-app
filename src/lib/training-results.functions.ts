@@ -8,7 +8,8 @@ import { addDays, planMonday, todayInBrazil } from "@/lib/plan-moves";
 import { calendarDb as db, calendarPaces } from "@/lib/training-calendar.server";
 import { comparePace, plannedZones } from "@/lib/training-compare";
 import { LINK_DAYS, percentDone, type Prescribed } from "@/lib/training-match";
-import { loadTraining, maySee, saveRunLink } from "@/lib/training-record.server";
+import { maySee, saveRunLink } from "@/lib/received-runs.server";
+import { loadTraining } from "@/lib/training-record.server";
 import { buildResults, resultsSince } from "@/lib/training-results";
 
 const fail = (message: string) => new Response(message, { status: 500 });

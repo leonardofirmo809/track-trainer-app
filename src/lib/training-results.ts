@@ -1,6 +1,6 @@
 // Resultados: o previsto (planilha ou calendário) ao lado do que foi corrido, por
 // semana. Sem banco nem rede. Datas em AAAA-MM-DD.
-import type { CompletedRun } from "./garmin-activities.ts";
+import type { CompletedRun } from "./completed-run.ts";
 import { addDays, planDay, planMonday, type PlanMove } from "./plan-moves.ts";
 import type { CalendarWorkout } from "./training-calendar.ts";
 import {

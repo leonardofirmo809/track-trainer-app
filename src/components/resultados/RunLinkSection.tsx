@@ -9,7 +9,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { runDateLabel, runKm, type CompletedRun } from "@/lib/garmin-activities";
+import type { CompletedRun } from "@/lib/completed-run";
+import { runDateLabel, runKm } from "@/lib/garmin-activities";
 import { hoursText, paceText } from "@/lib/training-results";
 import { getRunLink, setRunLink } from "@/lib/training-results.functions";
 

@@ -18,7 +18,7 @@ SELECT pg_temp.sv('a'), pg_temp.sv('b');
 SELECT pg_temp.ok((SELECT utc_offset_seconds = -10800 FROM public.garmin_activities WHERE user_id = pg_temp.w('ligada') AND summary_id = 'a'), 'vínculos: o fuso do relógio é guardado');
 SELECT pg_temp.ok(pg_temp.lk('a', 'cal:' || pg_temp.w('treino1'), false), 'vínculos: o automático grava');
 SELECT pg_temp.ok(NOT pg_temp.lk('a', 'cal:' || pg_temp.w('treino2'), false) AND pg_temp.ref('a') = 'cal:' || pg_temp.w('treino1') || ':1', 'vínculos: o automático não troca o que existe');
-SELECT pg_temp.ok(NOT pg_temp.lk('b', 'cal:' || pg_temp.w('treino1'), true), 'vínculos: um treino não recebe duas corridas');
+SELECT pg_temp.ok(NOT pg_temp.lk('b', 'cal:' || pg_temp.w('treino1'), false), 'vínculos: um treino não recebe duas corridas');
 SELECT pg_temp.ok(pg_temp.lk('a', 'cal:' || pg_temp.w('treino2'), true), 'vínculos: a pessoa pode trocar');
 SELECT pg_temp.ok(pg_temp.lk('b', 'cal:' || pg_temp.w('treino2'), true) = false AND pg_temp.lk('b', 'plan:10km:2027-01-04:T01', true), 'vínculos: treino da planilha');
 SELECT pg_temp.sv('a');

@@ -21,8 +21,8 @@ import {
   runText,
   runTimeLabel,
   runTypeLabel,
-  type CompletedRun,
 } from "@/lib/garmin-activities";
+import type { CompletedRun } from "@/lib/completed-run";
 import { addDays } from "@/lib/plan-moves";
 import { RunDetailsDialog } from "@/components/resultados/RunDetailsDialog";
 import { getTrainingResults } from "@/lib/training-results.functions";

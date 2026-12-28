@@ -1,6 +1,6 @@
 // Previsto × realizado de uma corrida já ligada ao treino: ritmo, zonas e intensidade.
 // Sem banco nem rede. O que falta fica nulo; nada é estimado do lado realizado.
-import type { CompletedRun } from "./garmin-activities.ts";
+import type { CompletedRun } from "./completed-run.ts";
 import { segmentsOf, type CalendarWorkout } from "./training-calendar.ts";
 
 /** Diferença, em pontos, entre as partes leves prevista e feita que ainda é a mesma intensidade. */

@@ -4,7 +4,7 @@
 // A Garmin não informa de qual treino enviado a corrida saiu. O vínculo automático
 // só acontece quando não há dúvida; nos outros casos a pessoa escolhe.
 import { z } from "zod";
-import type { CompletedRun } from "./garmin-activities.ts";
+import type { CompletedRun } from "./completed-run.ts";
 import { addDays, planMonday } from "./plan-moves.ts";
 import type { CalendarWorkout } from "./training-calendar.ts";
 
@@ -58,7 +58,13 @@ export type Prescribed = {
 };
 /** O que fica gravado com o vínculo: a planilha muda e só guarda o ciclo atual. */
 export type LinkSnapshot = Pick<Prescribed, "date" | "name" | "minutes" | "meters" | "measure">;
-export type SavedLink = { runId: string; ref: string | null; planned: LinkSnapshot | null };
+export type SavedLink = {
+  runId: string;
+  ref: string | null;
+  planned: LinkSnapshot | null;
+  /** Escolhido por uma pessoa. Sem isto, foi automático. */
+  manual?: boolean;
+};
 
 /**
  * ref = treino desta lista; "elsewhere" = treino fora do período carregado; "none" =
@@ -112,9 +118,23 @@ export function matchRuns(
   const all = [...items];
   const taken = new Set<string>();
   const saved = new Map(links.map((l) => [l.runId, l]));
-  const resolve = (link: SavedLink | undefined): LinkedRun["ref"] => {
+  // Outra corrida do dia, ainda sem resposta, que também poderia ser a deste treino.
+  // O vínculo automático volta a valer quando alguém disser de qual treino ela é.
+  const doubtful = (run: CompletedRun, link: SavedLink) =>
+    !link.manual &&
+    link.planned !== null &&
+    runs.some(
+      (r) =>
+        r.id !== run.id &&
+        r.date === run.date &&
+        !saved.has(r.id) &&
+        mayMatch(link.planned!, r, criteria),
+    );
+  const resolve = (run: CompletedRun): LinkedRun["ref"] => {
+    const link = saved.get(run.id);
     if (!link) return null;
     if (link.ref === null) return "none";
+    if (doubtful(run, link)) return null;
     const take = (ref: string) => {
       taken.add(ref);
       return ref;
@@ -138,7 +158,7 @@ export function matchRuns(
     });
     return take(link.ref);
   };
-  const linked = runs.map((r): LinkedRun => ({ ...r, ref: resolve(saved.get(r.id)) }));
+  const linked = runs.map((r): LinkedRun => ({ ...r, ref: resolve(r) }));
 
   const created: { runId: string; item: Prescribed }[] = [];
   for (const run of linked) {

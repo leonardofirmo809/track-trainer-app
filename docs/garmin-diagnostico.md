@@ -56,6 +56,33 @@ GROUP BY 1, 2 ORDER BY 3 DESC;
 | `unusable`                  | Detalhe de outro esporte ou sem amostras              |
 | `no_data`                   | Aviso sem os dados; conferir se o portal está em Push |
 | `too_large`, `invalid_body` | Corpo acima do limite ou que não é JSON               |
+| `duplicate`                 | Nada mudou em relação ao gravado                      |
+| `stale`                     | Versão anterior (ou menos completa) que a gravada     |
+| `conflict`                  | Não dá para saber qual é a mais nova; ver abaixo      |
 | `error`                     | Falha nossa; a Garmin recebe 503                      |
 
 Os registros não têm conteúdo de treino, dado de saúde nem token, e são apagados após 30 dias.
+O de envios também é apagado quando o atleta desconecta.
+
+## Qual versão de uma corrida vale
+
+A Garmin não envia a data de alteração. O único sinal documentado é `manual`, que só existe na
+atividade criada ou editada à mão no Garmin Connect. A ordem de chegada nunca decide.
+
+| Gravada    | Chegou     | Resultado                                                              |
+| ---------- | ---------- | ---------------------------------------------------------------------- |
+| Qualquer   | Igual      | Nada muda (`duplicate`)                                                |
+| Qualquer   | Com campos | Completa o que faltava; campo ausente não apaga nada                   |
+| Do relógio | Editada    | A editada entra; a anterior fica em `replaced` por 30 dias             |
+| Editada    | Do relógio | Fica a editada (`stale`)                                               |
+| Mesmo tipo | Diferente  | Fica a gravada; a outra vai para `garmin_activity_issues` (`conflict`) |
+
+Na atividade composta contam as partes, não a principal (`counted = false`), a não ser que alguém
+já tenha ligado a principal a um treino à mão.
+
+```sql
+-- Inconsistências à espera de análise (tem dado de corrida: consulte só o necessário)
+SELECT kind, count(*), max(created_at) FROM public.garmin_activity_issues GROUP BY kind;
+```
+
+As inconsistências somem junto com a corrida, inclusive ao retirar a autorização ou desconectar.

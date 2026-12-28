@@ -2,15 +2,15 @@
 
 ## Quem controla o quê
 
-| Assunto | 8020Pace | Garmin Connect ou relógio |
-|---|---|---|
-| Etapas, repetições, tempo, distância e faixa de ritmo | Define e envia | Executa |
-| Atraso, sensibilidade e repetição do alerta de ritmo | Sem campo na especificação | Decide |
-| Passagem automática entre etapas | Só pela duração enviada | Executa |
-| Texto da etapa | Envia (`description`) | Decide quando e por quanto tempo mostrar |
-| Auto Pause, volta automática, telas e firmware | Sem acesso | Decide |
-| Chegada do treino ao relógio | Não é informada pela API | Sincroniza |
-| Modelo do relógio | Só depois de uma corrida (`deviceName`) | Informa |
+| Assunto                                               | 8020Pace                                | Garmin Connect ou relógio                |
+| ----------------------------------------------------- | --------------------------------------- | ---------------------------------------- |
+| Etapas, repetições, tempo, distância e faixa de ritmo | Define e envia                          | Executa                                  |
+| Atraso, sensibilidade e repetição do alerta de ritmo  | Sem campo na especificação              | Decide                                   |
+| Passagem automática entre etapas                      | Só pela duração enviada                 | Executa                                  |
+| Texto da etapa                                        | Envia (`description`)                   | Decide quando e por quanto tempo mostrar |
+| Auto Pause, volta automática, telas e firmware        | Sem acesso                              | Decide                                   |
+| Chegada do treino ao relógio                          | Não é informada pela API                | Sincroniza                               |
+| Modelo do relógio                                     | Só depois de uma corrida (`deviceName`) | Informa                                  |
 
 Fonte: `training-api-workouts.json` e `wellness-api.json`, do portal da Garmin. Nenhum dos
 dois permite consultar capacidades ou firmware.
@@ -37,25 +37,25 @@ WHERE l.received_at > now() - interval '7 days'
 GROUP BY 1, 2 ORDER BY 3 DESC;
 ```
 
-| Etapa (`step`) | O que conferir |
-|---|---|
-| `authorization` | Conexão, permissão na Garmin e aceite do atleta |
-| `token` | Renovação do acesso; ver `garmin_audit_events` |
-| `workout` | A Garmin recusou criar ou apagar o treino |
-| `structure` | A Garmin devolveu etapas diferentes; o treino foi retirado |
-| `schedule` | O treino foi criado, mas a data foi recusada |
-| `internal` | Falha nossa; ver o log do Worker |
+| Etapa (`step`)  | O que conferir                                             |
+| --------------- | ---------------------------------------------------------- |
+| `authorization` | Conexão, permissão na Garmin e aceite do atleta            |
+| `token`         | Renovação do acesso; ver `garmin_audit_events`             |
+| `workout`       | A Garmin recusou criar ou apagar o treino                  |
+| `structure`     | A Garmin devolveu etapas diferentes; o treino foi retirado |
+| `schedule`      | O treino foi criado, mas a data foi recusada               |
+| `internal`      | Falha nossa; ver o log do Worker                           |
 
 `operation = 'cleanup'`: a cópia antiga pode ter ficado na Garmin e aparecer repetida.
 
-| Motivo (`skipped`) | Significado |
-|---|---|
-| `unknown_athlete` | Nenhuma conta conectada com esse atleta |
-| `not_allowed` | Sem conexão ativa, permissão ou aceite |
-| `other_sport` | A atividade não é corrida |
-| `unusable` | Detalhe de outro esporte ou sem amostras |
-| `no_data` | Aviso sem os dados; conferir se o portal está em Push |
-| `too_large`, `invalid_body` | Corpo acima do limite ou que não é JSON |
-| `error` | Falha nossa; a Garmin recebe 503 |
+| Motivo (`skipped`)          | Significado                                           |
+| --------------------------- | ----------------------------------------------------- |
+| `unknown_athlete`           | Nenhuma conta conectada com esse atleta               |
+| `not_allowed`               | Sem conexão ativa, permissão ou aceite                |
+| `other_sport`               | A atividade não é corrida                             |
+| `unusable`                  | Detalhe de outro esporte ou sem amostras              |
+| `no_data`                   | Aviso sem os dados; conferir se o portal está em Push |
+| `too_large`, `invalid_body` | Corpo acima do limite ou que não é JSON               |
+| `error`                     | Falha nossa; a Garmin recebe 503                      |
 
 Os registros não têm conteúdo de treino, dado de saúde nem token, e são apagados após 30 dias.

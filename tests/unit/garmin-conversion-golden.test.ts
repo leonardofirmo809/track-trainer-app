@@ -66,8 +66,7 @@ test("catalog conversion is unchanged: Garmin content and .FIT file", async (t) 
       ].join(" ");
     }
   }
-  if (process.env.UPDATE_GARMIN_GOLDEN)
-    writeFileSync(FILE, `${JSON.stringify(actual, null, 2)}\n`);
+  if (process.env.UPDATE_GARMIN_GOLDEN) writeFileSync(FILE, `${JSON.stringify(actual, null, 2)}\n`);
   assert.deepEqual(actual, JSON.parse(readFileSync(FILE, "utf8")));
 });
 

@@ -12,6 +12,13 @@ import { supabase } from "@/integrations/supabase/client";
 
 export const Route = createFileRoute("/_authenticated")({ component: Layout });
 
+// Constantes de propósito: o <Navigate> navega de novo a cada objeto de props
+// novo, e o useLocation() do Layout o redesenha durante a própria navegação.
+// Criado dentro do Layout, vira um laço (erro #185 do React).
+const TO_LOGIN = <Navigate to="/login" />;
+const TO_ONBOARDING = <Navigate to="/onboarding" />;
+const TO_RUNNER_HOME = <Navigate to="/corredor" />;
+
 function Layout() {
   const { user, loading } = useAuth();
   const location = useLocation();
@@ -74,7 +81,7 @@ function Layout() {
   });
 
   if (loading) return <div className="flex min-h-screen items-center justify-center text-muted-foreground">Carregando…</div>;
-  if (!user) return <Navigate to="/login" />;
+  if (!user) return TO_LOGIN;
   if (guardQ.isLoading) return <div className="flex min-h-screen items-center justify-center text-muted-foreground">Carregando…</div>;
   // Falha técnica real (rede, RPC, RLS mal configurada) — nunca "sem
   // role/acesso legítimo": nesse schema, ausência de role é sempre um
@@ -85,7 +92,7 @@ function Layout() {
     return <GuardError error={guardQ.error} isRetrying={guardQ.isFetching} onRetry={() => guardQ.refetch()} />;
   }
   if (guardQ.data?.needsOnboarding && location.pathname !== "/onboarding") {
-    return <Navigate to="/onboarding" />;
+    return TO_ONBOARDING;
   }
   // Empresa vencida/inativa: bloqueia TODA a área autenticada (nunca só a
   // UI — public.get_my_access_status() já nega o acesso no servidor via as
@@ -110,7 +117,7 @@ function Layout() {
       p.startsWith("/teste-3km/") ||
       p === "/minha-conta" ||
       p.startsWith("/integracoes");
-    if (!allowed) return <Navigate to="/corredor" />;
+    if (!allowed) return TO_RUNNER_HOME;
   }
 
   return (
